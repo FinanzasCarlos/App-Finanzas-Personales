@@ -791,10 +791,11 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       <div class="warn">⚠ <b>No pegues nunca</b> la clave «secret» ni «service_role»: dan acceso total a la base. Aquí solo se usa la <b>Publishable</b> (o «anon»), que es pública por diseño. La app no te la pedirá y la rechazará.</div>
       <div class="fgrid"><label class="wide">Project URL<input type="text" id="nb_url" placeholder="https://abcdefgh.supabase.co" autocapitalize="off" autocorrect="off"></label><label class="wide">Publishable key<input type="text" id="nb_key" placeholder="sb_publishable_…" autocapitalize="off" autocorrect="off"></label><label>Correo del usuario<input type="email" id="nb_mail" autocapitalize="off"></label><label>Contraseña<input type="password" id="nb_pass" autocomplete="off"></label></div>
       <div class="btns"><button class="btn" data-act="nubeGo">Conectar y subir mis datos</button></div>
+      <p class="muted">¿Ya subiste tus datos desde otro dispositivo y quieres verlos aquí? Rellena los mismos campos y pulsa:</p><div class="btns"><button class="btn sec" data-act="nubeSolo">Ya tengo datos en esa base: solo conectar</button></div>
       <p class="muted">Se copian todos tus datos a tu Supabase (la base debe estar vacía). Tu contraseña no se guarda en la app; solo se guarda la sesión en este dispositivo. <b>Ojo:</b> el plan gratuito pausa el proyecto si pasa una semana sin usarlo (se reactiva desde su panel) y no hace copias automáticas: sigue haciendo tu copia mensual en Inputs → Otros.</p>` + PAUSA);
   }
   function jwtRole(k) { try { const p = k.split("."); return p.length === 3 ? JSON.parse(atob(p[1].replace(/-/g, "+").replace(/_/g, "/"))).role : null; } catch (e) { return null; } }
-  async function nubeConectar() {
+  async function nubeConectar(solo) {
     const url = val("#nb_url").trim().replace(/\/+$/, ""), key = val("#nb_key").trim(), mail = val("#nb_mail").trim(), pass = val("#nb_pass");
     if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) throw new Error("La URL debe ser como https://abcdefgh.supabase.co");
     if (/^sb_secret_/.test(key) || jwtRole(key) === "service_role") throw new Error("Esa es una clave secreta. No la pegues aquí: usa la «Publishable key».");
@@ -802,8 +803,9 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (!mail || !pass) throw new Error("Escribe el correo y la contraseña del usuario que creaste en Supabase");
     toast("Conectando…"); const c = window.FinCloud({ url, key }); await c.signIn(mail, pass);
     let ya; try { ya = await c.loadAll(); } catch (e) { throw new Error(/42501|403|permission denied/i.test(String(e.message)) ? "Faltan permisos en las tablas. Vuelve a ejecutar el SQL del paso 3 (ya incluye los permisos), con Run, y reintenta." : "No se pudo leer la base. ¿Ejecutaste el SQL del paso 3? (" + String(e.message).slice(0, 120) + ")"); }
-    if (ya) throw new Error("Esa base de datos ya tiene datos. Usa un proyecto nuevo y vacío.");
-    toast("Subiendo tus datos…"); await c.importSeed(window.SEED);
+    if (solo) { if (!ya) throw new Error("Esa base está vacía: no hay datos que recuperar. Usa «Conectar y subir mis datos» desde el dispositivo que los tiene."); }
+    else if (ya) throw new Error("Esa base de datos ya tiene datos. Si quieres usarlos en este dispositivo, pulsa «Ya tengo datos en esa base: solo conectar».");
+    if (!solo) { toast("Subiendo tus datos…"); await c.importSeed(window.SEED); }
     try { localStorage.setItem("fin_cloud", JSON.stringify({ url, key })); } catch (e) { throw new Error("Este navegador no permite guardar la conexión"); }
     location.reload();
   }
@@ -840,6 +842,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (n === 0) {
       h += card("¡Te damos la bienvenida!", `<p>Vamos a dejar tu app lista en unos <b>5 pasos</b> (unos 5 minutos). Después ya verás todo funcionando.</p><ol class="guia"><li>Tus cuentas y su saldo (también las plataformas donde inviertes)</li><li>Tus inversiones (si tienes)</li><li>Tus inmuebles (si tienes)</li><li>Tus categorías de ingresos y gastos</li><li>La IA gratuita para dictar movimientos (opcional)</li></ol><div class="info">Toda esta configuración es <b>inicial</b>. Podrás cambiar cualquier cosa más adelante, cuando quieras, en la pestaña <b>Inputs</b>: cuentas, categorías, presupuestos, inversiones, inmuebles…</div><p class="muted">Tus datos se guardan solo en este móvil. Nadie más los ve.</p><label class="wide">¿Cómo te llamas? (opcional)<input type="text" id="wz_nombre" value="${esc(nombre)}" placeholder="Tu nombre"></label>`);
       h += card("¿Ya tienes un histórico? Impórtalo (opcional)", `<p>Si tienes tus movimientos en un CSV, súbelo ahora y las cuentas y categorías aparecerán ya creadas en los siguientes pasos. Si no, sigue con <b>Empezar</b>.</p>` + vImportCsv() + `<p class="wzg">¿Tienes una copia de seguridad completa (JSON)?</p><p class="muted" style="margin:0 0 6px">Restaura de golpe cuentas, categorías, inversiones, inmuebles y movimientos. Se salta el resto del asistente.</p><div class="btns"><label class="btn sec filebtn">Elegir copia JSON<input type="file" id="imp_file" accept=".json,application/json" hidden></label></div>`);
+      h += `<details class="pausa"><summary class="btn sec">Ya uso la app en otro dispositivo: conectar con mi base de datos</summary><p>Si ya guardaste tus datos en tu base de Supabase desde otro móvil u ordenador, escribe aquí los mismos datos de conexión y verás todo lo que ya tienes, sin configurar nada de nuevo.</p><div class="fgrid"><label class="wide">Project URL<input type="text" id="nb_url" placeholder="https://abcdefgh.supabase.co" autocapitalize="off" autocorrect="off"></label><label class="wide">Publishable key<input type="text" id="nb_key" placeholder="sb_publishable_…" autocapitalize="off" autocorrect="off"></label><label>Correo del usuario<input type="email" id="nb_mail" autocapitalize="off"></label><label>Contraseña<input type="password" id="nb_pass" autocomplete="off"></label></div><div class="btns"><button class="btn" data-act="nubeSolo">Conectar y ver mis datos</button></div></details>`;
       h += wzNav(0, { next: "Empezar ›" });
     } else if (n === 1) {
       const cs = S0.cuentas;
@@ -999,7 +1002,8 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "csvGo") guard(csvAplicar); else if (a === "csvNo") { IMP.r = null; IMP.ok = ""; render(); }
     else if (a === "csvPlantilla") download("plantilla_movimientos.csv", "\ufeff" + CSV_EJ);
     else if (a === "nubeSql") { try { navigator.clipboard.writeText(SQL_SUPA).then(() => toast("SQL copiado"), () => toast("Copia el texto a mano", true)); } catch (e) { toast("Copia el texto a mano", true); } }
-    else if (a === "nubeGo") guard(nubeConectar);
+    else if (a === "nubeGo") guard(() => nubeConectar(false));
+    else if (a === "nubeSolo") guard(() => nubeConectar(true));
     else if (a === "nubeOff") { if (confirm("¿Desconectar tu base propia y volver a los datos de este móvil?")) { try { localStorage.removeItem("fin_cloud"); localStorage.removeItem("fin_session"); } catch (e) { /* */ } location.reload(); } }
     else if (a === "logout") { if (confirm("¿Cerrar sesión?")) { Store().signOut(); location.reload(); } }
     else if (a === "editMov") { if (SW.moved) return; if (b.classList.contains("mov") && b.parentNode.classList.contains("open")) { b.parentNode.classList.remove("open"); return; } ES.editId = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
