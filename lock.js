@@ -6,7 +6,7 @@
   let seedDb = null;
 
   async function start(seed) {
-    window.SEED = seed; $("#lock").style.display = "none";
+    window.SEED = seed; $("#lock").style.display = "none"; try { window.FinAccounts && window.FinAccounts.nombrar && window.FinAccounts.nombrar(seed); } catch (e) { /* */ }
     for (const f of ["engine.js", "charts.js", "parser.js", "llm.js", "app.js"]) await load(f);
   }
   async function cargar() {

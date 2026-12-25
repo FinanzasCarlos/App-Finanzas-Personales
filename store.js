@@ -2,8 +2,9 @@
 (function (root) {
   "use strict";
   function makeStore(cfg) {
-  const LSK = "fin_session";
+  const LSK = "fin_session_" + String(cfg.url || "").replace(/^https?:\/\//, "").replace(/[^a-z0-9]/gi, "_"); // una sesión por cuenta (base de datos)
   let sess = null; try { sess = JSON.parse(localStorage.getItem(LSK) || "null"); } catch (e) { sess = null; }
+  if (!sess) { try { const old = localStorage.getItem("fin_session"), lista = localStorage.getItem("fin_accounts"); if (old && !lista) { sess = JSON.parse(old); localStorage.setItem(LSK, old); localStorage.removeItem("fin_session"); } } catch (e) { /* */ } } // migra la sesión de antes de existir varias cuentas
   const saveSess = (s) => { sess = s; try { s ? localStorage.setItem(LSK, JSON.stringify(s)) : localStorage.removeItem(LSK); } catch (e) { /* sin almacenamiento */ } };
 
   async function authReq(grant, body) {
@@ -53,7 +54,8 @@
     for (let i = 0; i < seed.datos.length; i += 500) { await insertDatos(seed.datos.slice(i, i + 500)); progress && progress(Math.min(i + 500, seed.datos.length), seed.datos.length); }
     for (const k of KV) if (seed[k] !== undefined && seed[k] !== null) await saveKV(k, seed[k]);
   }
-  return { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, renameCat, deleteDatos, importSeed, KV };
+  const wipe = () => api("datos?id=gte.0", { method: "DELETE", headers: { Prefer: "return=minimal" } }); // borra solo los movimientos; luego importSeed reescribe las demás tablas
+  return { signIn, signOut, hasSession, refresh, loadAll, saveKV, insertDatos, updateDato, renameCat, deleteDatos, importSeed, wipe, KV };
   }
   root.FinCloud = makeStore;
   if (root.FIN_CONFIG && root.FIN_CONFIG.url) root.FinStore = makeStore(root.FIN_CONFIG);

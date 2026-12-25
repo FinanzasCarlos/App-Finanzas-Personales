@@ -526,6 +526,7 @@
       <div class="btns"><button class="btn" data-act="iaSave">Guardar</button><button class="btn sec" data-act="iaTest">Probar</button>${hk ? '<button class="btn danger" data-act="iaDel">Borrar clave</button>' : ""}</div>
       <p class="muted"><b>Privacidad:</b> la clave se guarda solo en este dispositivo (nunca en la base de datos). A Groq se envía la frase que dictas y ~15 movimientos parecidos de tu histórico (concepto, cuenta, categoría, fecha) sin importes; solo si hablas de un reembolso se añaden hasta 6 gastos candidatos con su importe. Groq indica que por defecto no conserva las peticiones, aunque puede guardar registros hasta 30 días; no está claro si las usa para entrenar (puedes desactivar el registro en Groq → Data Controls). Si no quieres que salgan estos datos, pon «Usar IA: No».</p>`);
     if (LOCAL) h += card("Mis datos en este móvil", `<p>Tus datos se guardan solo en este dispositivo. Para pasarlos a otro móvil, o por seguridad, descarga una copia (JSON) y luego impórtala donde quieras.</p><div class="btns"><label class="btn sec filebtn">Importar copia (.json)<input type="file" id="imp_file" accept=".json,application/json" hidden></label><button class="btn danger" data-act="wipe">Borrar todos mis datos</button></div><p class="muted">Importar sustituye todo lo que hay ahora en este móvil.</p>`);
+    else if (window.FIN_CONFIG && window.FIN_CONFIG.propia) h += card("Importar una copia en esta cuenta", `<p>Si tienes una copia (JSON), puedes cargarla en la base de datos de <b>esta cuenta</b>. Importar <b>sustituye todos los movimientos y ajustes</b> de esta cuenta por los de la copia. Haz antes una copia de seguridad.</p><div class="btns"><label class="btn sec filebtn">Importar copia (.json)<input type="file" id="imp_file" accept=".json,application/json" hidden></label></div>`);
     else h += card("Sesión", `<div class="btns"><button class="btn danger" data-act="logout">Cerrar sesión</button></div>`);
     h += vNube();
     return h;
@@ -724,7 +725,7 @@
     let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)); const gm = {}, idm = {};
     fil.forEach((f) => { f.id = nid++; if (f.fid) idm[f.fid] = f.id; });
     const nuevos = fil.map((f) => { let grupo = null; if (f.gk) { if (!gm[f.gk]) gm[f.gk] = ++ng; grupo = gm[f.gk]; }
-      return { id: f.id, fecha: f.fecha, mesCobee: esTarj(f.cuenta) ? f.mesCobee : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.cat, concepto: f.concepto, importe: f.importe, vinc: f.vk && idm[f.vk] ? idm[f.vk] : null, grupo, revisar: f.revisar, filaOrig: null, catAnt: "" }; });
+      return { id: f.id, fecha: f.fecha, mesCobee: tarjetas().length ? f.mesCobee || "" : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.cat, concepto: f.concepto, importe: f.importe, vinc: f.vk && idm[f.vk] ? idm[f.vk] : null, grupo, revisar: f.revisar, filaOrig: null, catAnt: "" }; });
     await Store().insertDatos(nuevos); nuevos.forEach((x) => S0.datos.push(x));
     IMP.ok = `Importados ${nuevos.length} movimientos${r.nuevasC.length ? ", " + r.nuevasC.length + " cuentas nuevas" : ""}${r.nuevasK.length ? " y " + r.nuevasK.length + " categorías nuevas" : ""}.`;
     IMP.r = null; await refreshAll();
@@ -807,6 +808,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (ya) throw new Error("Esa base de datos ya tiene datos. Si quieres usarlos en este dispositivo, pulsa «Ya tengo datos en esa base: solo conectar».");
     if (!solo) { toast("Subiendo tus datos…"); await c.importSeed(window.SEED); }
     try { localStorage.setItem("fin_cloud", JSON.stringify({ url, key })); } catch (e) { throw new Error("Este navegador no permite guardar la conexión"); }
+    try { window.FinAccounts && window.FinAccounts.add({ url, key, name: (window.SEED.perfil && window.SEED.perfil.nombre) || "" }); } catch (e) { /* */ }
     location.reload();
   }
 
@@ -910,7 +912,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       ${tras ? "" : `<label class="wide">Categoría<select data-i="${i}" data-f="cat"><option value=""></option>${opts(catList(), f.cat)}</select></label>`}
       <label class="wide">Concepto<input type="text" data-i="${i}" data-f="concepto" value="${esc(f.concepto)}"></label>
       ${tras && tipoCuenta(f.cuenta) === "Inversión" ? `<label class="wide">Inversión (aportación)<select data-i="${i}" data-f="inv"><option value="">— elige —</option><option value="-" ${f.inv === "-" ? "selected" : ""}>No es aportación</option>${window.SEED.invMeta.filter((m) => m.cuenta === f.cuenta).map((m) => `<option ${f.inv === m.nombre ? "selected" : ""}>${esc(m.nombre)}</option>`).join("")}</select></label>` : ""}
-      ${esTarj(f.cuenta) ? `<label>Mes ${esc(tarjNombre())}<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
+      ${tarjetas().length ? `<label>Mes ${esc(tarjNombre())}${esTarj(f.cuenta) ? "" : " (opcional)"}<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
       ${needsInm(f.cat) ? `<label class="wide">Inmueble${f.inmueble ? "" : " (elige)"}<select data-i="${i}" data-f="inmueble"><option value=""${f.inmueble ? "" : " selected"}>— elige —</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${Number(f.inmueble) === x.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>` : ""}
       ${f.tipo === "Reembolso" ? (f.vincLocal != null ? `<label>Vinculado a<input type="text" value="fila ${f.vincLocal + 1} de esta lista" disabled></label>` : `<label>Vinculado a (ID)<input type="text" inputmode="numeric" data-i="${i}" data-f="vinc" value="${f.vinc ?? ""}"></label>`) : ""}
       <label>Revisar<select data-i="${i}" data-f="revisar"><option value=""></option><option ${f.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>
@@ -962,7 +964,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (esTarj(f.cuenta) && !f.mesCobee) throw new Error("Falta el mes de cierre de la tarjeta");  if (needsInm(f.cat) && !f.inmueble) throw new Error("Elige el inmueble en «" + f.concepto + "»"); if (f.tipo === "Traspaso" && tipoCuenta(f.cuenta) === "Inversión" && !f.inv) throw new Error("Elige la inversión del traspaso a " + f.cuenta + " (o «No es aportación»)"); }
     let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)) + 1; const gm = {}, ids = r.filas.map(() => nid++);
     const rows = r.filas.map((f, i) => { if (f.grupoKey && !gm[f.grupoKey]) gm[f.grupoKey] = ng++;
-      return { id: ids[i], fecha: f.fecha, mesCobee: esTarj(f.cuenta) ? f.mesCobee : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "", inmueble: needsInm(f.cat) ? Number(f.inmueble) : undefined }; });
+      return { id: ids[i], fecha: f.fecha, mesCobee: tarjetas().length ? f.mesCobee || "" : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "", inmueble: needsInm(f.cat) ? Number(f.inmueble) : undefined }; });
     if (rows.length) { await Store().insertDatos(rows); rows.forEach((x) => S0.datos.push(x)); }
     const apN = derivaAport(r.filas);
     if (apN.length) { const ap = S0.invAport.map((a) => Object.assign({}, a)); apN.forEach((n) => { const e = ap.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.importe = Math.round((e.importe + n.importe) * 100) / 100; else ap.push(Object.assign({}, n)); }); await Store().saveKV("invAport", ap); S0.invAport = ap; }
@@ -1004,7 +1006,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "nubeSql") { try { navigator.clipboard.writeText(SQL_SUPA).then(() => toast("SQL copiado"), () => toast("Copia el texto a mano", true)); } catch (e) { toast("Copia el texto a mano", true); } }
     else if (a === "nubeGo") guard(() => nubeConectar(false));
     else if (a === "nubeSolo") guard(() => nubeConectar(true));
-    else if (a === "nubeOff") { if (confirm("¿Desconectar tu base propia y volver a los datos de este móvil?")) { try { localStorage.removeItem("fin_cloud"); localStorage.removeItem("fin_session"); } catch (e) { /* */ } location.reload(); } }
+    else if (a === "nubeOff") { if (confirm("¿Desconectar tu base propia y volver a los datos de este móvil?")) { try { localStorage.removeItem("fin_cloud"); Object.keys(localStorage).filter((k) => k.indexOf("fin_session") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ } location.reload(); } }
     else if (a === "logout") { if (confirm("¿Cerrar sesión?")) { Store().signOut(); location.reload(); } }
     else if (a === "editMov") { if (SW.moved) return; if (b.classList.contains("mov") && b.parentNode.classList.contains("open")) { b.parentNode.classList.remove("open"); return; } ES.editId = Number(b.dataset.id); render(); window.scrollTo(0, 0); }
     else if (a === "cancelMov") { ES.editId = null; render(); }
@@ -1064,7 +1066,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       fr.onload = () => guard(async () => {
         let o; try { o = JSON.parse(fr.result); } catch (x) { throw new Error("El archivo no es una copia válida"); }
         if (!o || !Array.isArray(o.datos) || !Array.isArray(o.cuentas)) throw new Error("El archivo no parece una copia de esta app");
-        if (!confirm("Se sustituirán todos los datos de este móvil por los de la copia (" + o.datos.length + " movimientos). ¿Continuar?")) return;
+        if (!confirm("Se sustituirán todos los datos " + (LOCAL ? "de este móvil" : "de esta cuenta") + " por los de la copia (" + o.datos.length + " movimientos). ¿Continuar?")) return;
         if (!o.onboarding) o.onboarding = { done: true, fecha: today };
         await Store().wipe(); await Store().importSeed(o); location.reload();
       });
