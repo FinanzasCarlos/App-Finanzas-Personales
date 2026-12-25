@@ -16,8 +16,8 @@
 
   const S = Object.assign({
     tab: "saldo", sub: { gastos: "periodo", inv: "bolsa" },
-    saldoHoy: true, saldoMes: last, saldoDesde: addMonths(last, -23), saldoHasta: last, opcion: "coste",
-    igYear: LY, igDesde: 1, igHasta: LM, anioYear: LY,
+    saldoHoy: true, compVista: "todo", invHoy: true, saldoMes: last, saldoDesde: addMonths(last, -23), saldoHasta: last, opcion: "coste",
+    igYear: LY, pDesde: `${LY}-01`, pHasta: last, anioYear: LY,
     evDesde: addMonths(last, -11), evHasta: last, evIng: "Todos", evGas: "Todos", evAcum: true,
     invMes: last, invRep: "inversion", invDesde: addMonths(last, -23), invHasta: last,
     casaYear: "Todo", casaDesde: 1, casaHasta: 12, hipVer: "todas",
@@ -59,26 +59,33 @@
     if (hp) { kp.push(kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")); kp.push(kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", hc ? "saldo + valor − hipoteca" : "saldo actualizado")); }
     h += `<div class="kpis">${kp.join("")}</div>`;
     if (hc) { const nt = eng.inmuebles.map((x) => { const i = eng.valorInmInfo(x, hasta); return i.origen === "serie" && i.mes < hasta.slice(0, 7) ? `«${esc(x.nombre)}»: valor de ${lblYm(i.mes)}` : i.origen === "compra" ? `«${esc(x.nombre)}»: precio de compra` : ""; }).filter(Boolean); if (nt.length) h += `<p class="muted" style="margin:-4px 4px 10px">Sin valor apuntado en este mes, se usa el último: ${nt.join(" · ")}.</p>`; }
-    if (hp) {
-      const rowsD = [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }];
-      if (hi) rowsD.push({ etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" });
-      if (hc) rowsD.push({ etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" });
-      h += card("Composición del patrimonio", seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion) + chart("c_comp", (el) => C.donut(el, { rows: rowsD, center1: eur0(patr), center2: "patrimonio" })));
-    }
-    const nz = (g) => Math.abs(g.saldo) > 0.004 || Math.abs(g.actualizado) > 0.004;
-    const rowsB = sp.bancos.filter(nz).map((g) => tr([esc(g.grupo), eur(g.saldo)]));
-    let tb = tbl(["Cuenta", "Saldo"], rowsB.concat([tr(["Total cuentas", eur(sp.saldoCuentas)], hi ? "tot" : "big")]));
-    if (hi) {
-      const rowsI = sp.invs.filter(nz).map((g) => tr([esc(g.grupo), eur(g.saldo), eur(g.actualizado), money(g.plusvalia)]));
-      tb += tbl(["Inversión", "Aportado", "Valor a la fecha", "Plusvalía"], rowsI.concat([tr(["Total inversiones", eur(sp.saldoInv), eur(sp.saldoInv + sp.plusvalia), money(sp.plusvalia)], "tot"), tr(["SALDO TOTAL", eur(sp.saldo), eur(sp.actualizado), money(sp.plusvalia)], "big")]));
-    }
-    h += card("Saldos por cuenta", tb + (fz && fz.importe ? `<p class="muted">${esc(fz.cuenta || "Imagin Ahorro")} no incluye la fianza del inquilino (se edita en Cuentas).</p>` : ""));
-    if (hp) {
-      const A1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])], B1 = [tr(["Dinero líquido (cuentas)", eur(sp.saldoCuentas)])];
-      if (hi) { A1.push(tr(["+ Inversiones (lo aportado)", eur(sp.saldoInv)])); B1.push(tr(["+ Inversiones (valor actual)", eur(sp.invertido)])); }
-      if (hc) { A1.push(tr(["+ Vivienda (lo pagado)", eur(k.coste)])); B1.push(tr(["+ Valor de mercado de la vivienda", eur(k.valor)]), tr(["− Capital pendiente de hipoteca", eur(k.capital)])); }
-      A1.push(tr(["Patrimonio · a coste", eur(sp.coste)], "tot")); B1.push(tr(["Patrimonio · a mercado", eur(sp.opcion2)], "tot"));
-      h += card("Patrimonio", tbl(["Concepto", ""], A1.concat(B1)));
+    {
+      const PAL = ["#2A7F86", "#D49A00", "#1F3A5F", "#5B8DB8", "#2E7D32", "#B5523B", "#7A5C99", "#8A9A5B", "#C47F9E", "#6B7B8C"];
+      const nz = (v) => Math.abs(v) > 0.004;
+      const cols = (arr) => arr.map((r, i) => Object.assign(r, { color: PAL[i % PAL.length] }));
+      const tabs = [["todo", "Todo"], ["dinero", "Dinero"]]; if (hi) tabs.push(["inv", "Inversiones"]); if (hc) tabs.push(["casa", "Casa"]);
+      if (!tabs.some((t) => t[0] === S.compVista)) S.compVista = "todo";
+      let rowsD, tit, c2, tot;
+      if (S.compVista === "dinero") {
+        rowsD = cols(sp.bancos.filter((g) => nz(g.saldo)).map((g) => ({ etiqueta: g.grupo, valor: Math.max(0, g.saldo) }))); tot = sp.saldoCuentas; c2 = "dinero";
+      } else if (S.compVista === "inv") {
+        rowsD = cols(sp.invs.filter((g) => nz(g.saldo) || nz(g.actualizado)).map((g) => ({ etiqueta: g.grupo, valor: Math.max(0, coste ? g.saldo : g.actualizado) }))); tot = coste ? sp.saldoInv : sp.invertido; c2 = coste ? "aportado" : "valor actual";
+      } else if (S.compVista === "casa") {
+        rowsD = cols(k.porInm.map((x) => ({ etiqueta: x.nombre, valor: Math.max(0, coste ? x.coste : x.equity) }))); tot = coste ? casaCoste : casaMerc; c2 = coste ? "pagado" : "valor − hipoteca";
+      } else {
+        rowsD = [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }];
+        if (hi) rowsD.push({ etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" });
+        if (hc) rowsD.push({ etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" });
+        tot = patr; c2 = "patrimonio";
+      }
+      rowsD = rowsD.filter((r) => r.valor > 0.004);
+      const det = S.compVista === "dinero" ? sp.bancos.filter((g) => nz(g.saldo)).map((g) => [g.grupo, eur(g.saldo)])
+        : S.compVista === "inv" ? sp.invs.filter((g) => nz(g.saldo) || nz(g.actualizado)).map((g) => [g.grupo, coste ? eur(g.saldo) : eur(g.actualizado)])
+        : S.compVista === "casa" ? k.porInm.map((x) => [x.nombre, coste ? eur(x.coste) : eur(x.equity)]) : [];
+      h += card("Composición del patrimonio", `<div class="chips">${tabs.map((t) => `<button class="${S.compVista === t[0] ? "on" : ""}" data-act="compVista" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>` +
+        (S.compVista === "dinero" ? "" : seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion)) +
+        (rowsD.length ? chart("c_comp", (el) => C.donut(el, { rows: rowsD, center1: eur0(tot), center2: c2 })) : `<p class="muted">Sin datos que mostrar.</p>`) +
+        (det.length ? tbl(["", ""], det.map((d) => tr(d)).concat([tr(["Total", eur(tot)], "tot")])) : ""));
     }
     h += card("Evolución del saldo" + (hp ? " y patrimonio" : ""), `<div class="filters"><label>Desde ${mInput("saldoDesde", S.saldoDesde)}</label><label>Hasta ${mInput("saldoHasta", S.saldoHasta)}</label></div>` +
       chart("c_evo", (el) => { const s = eng.serieSaldo(S.saldoDesde, S.saldoHasta); const ser = [{ name: "Saldo", color: "#2A7F86", data: s.map((r) => r.saldo) }];
@@ -101,10 +108,12 @@
   const tBlock = (title, rows, tot, preTot, opts) => `<div class="tw"><table><thead><tr><th>${title}</th><th class="r">Presup.</th><th class="r">${opts && opts.ingreso ? "Ingresado" : "Gastado"}</th></tr></thead><tbody>${lineasTabla(rows, opts)}<tr class="tot"><td>Total</td><td class="r">${eur(preTot)}</td><td class="r">${eur(tot)}</td></tr></tbody></table></div>`;
 
   function vPeriodo() {
-    const desde = `${S.igYear}-${String(S.igDesde).padStart(2, "0")}-01`, hasta = eomYm(`${S.igYear}-${String(S.igHasta).padStart(2, "0")}`);
-    let h = `<div class="filters"><label>Año ${ySel("igYear", S.igYear)}</label><label>Desde ${mSel("igDesde", S.igDesde)}</label><label>Hasta ${mSel("igHasta", S.igHasta)}</label></div>` +
-      `<div class="chips"><button data-chip="mes">Último mes</button><button data-chip="anio">Año completo</button></div>`;
-    if (S.igHasta < S.igDesde) return h + warn("El mes «hasta» es anterior al «desde».");
+    const mesesOp = []; { const y1 = Math.max(Number(last.slice(0, 4)), Number(S.pHasta.slice(0, 4))); for (let y = Number(first.slice(0, 4)); y <= y1; y++) for (let m = 1; m <= 12; m++) mesesOp.push(`${y}-${String(m).padStart(2, "0")}`); }
+    const pSel = (k) => `<select data-k="${k}">${mesesOp.map((ym) => `<option value="${ym}" ${S[k] === ym ? "selected" : ""}>${lblYm(ym)}</option>`).join("")}</select>`;
+    const desde = S.pDesde + "-01", hasta = eomYm(S.pHasta);
+    let h = `<div class="filters"><label>Desde ${pSel("pDesde")}</label><label>Hasta ${pSel("pHasta")}</label></div>` +
+      `<div class="chips"><button data-chip="mes">Último mes</button></div>`;
+    if (S.pHasta < S.pDesde) return h + warn("El mes «hasta» es anterior al «desde».");
     const p = eng.periodo(desde, hasta), y = p.pyg, hc = eng.tieneInmuebles();
     h += `<div class="kpis">${kpi("Ingresos", eur0(y.ingresos), "pos", "presup. " + eur0(p.tot.ingresosPre))}${kpi("Gastos", eur0(y.gastos), "neg", "presup. " + eur0(p.tot.fijosPre + p.tot.variablesPre + p.tot.casaPre))}</div>`;
     h += `<section class="card result ${y.resultado >= 0 ? "gain" : "loss"}"><span>RESULTADO DEL PERIODO</span><b>${eur(y.resultado)}</b><small>% de ahorro: ${pct(y.ahorro)}</small></section>`;
@@ -176,21 +185,22 @@
 
   /* ================= INVERSIONES ================= */
   function vBolsa() {
-    const inv = eng.inversiones(S.invMes), k = inv.kpi;
-    let h = `<div class="filters"><label>Mes ${mInput("invMes", S.invMes)}</label></div>`;
+    const ymI = S.invHoy ? today.slice(0, 7) : S.invMes, inv = eng.inversiones(ymI), k = inv.kpi;
+    let h = `<div class="filters"><label>Mes ${mInput("invMes", S.invHoy ? ymI : S.invMes)}</label><button class="chipb ${S.invHoy ? "on" : ""}" data-act="invHoy">Hoy</button></div>`;
     const sinValor = inv.activas.filter((f) => f.aviso !== null || f.pendiente);
     const avisos = inv.activas.filter((f) => f.aviso !== null);
-    if (avisos.length) h += warn(`Valores no actualizados hasta ${lblYm(S.invMes)}: se usa el último valor disponible (${avisos.slice(0, 4).map((f) => esc(f.nombre) + " " + (f.aviso ? lblYm(f.aviso) : "sin valor")).join(", ")}${avisos.length > 4 ? "…" : ""}).`);
+    if (avisos.length) h += warn(`Valores no actualizados hasta ${lblYm(ymI)}: se usa el último valor disponible (${avisos.slice(0, 4).map((f) => esc(f.nombre) + " " + (f.aviso ? lblYm(f.aviso) : "sin valor")).join(", ")}${avisos.length > 4 ? "…" : ""}).`);
     const pend = inv.activas.filter((f) => f.pendiente);
     if (pend.length) h += `<div class="info">ℹ Aportado después del último valor (el valor mostrado es provisional = último valor + aportado; el beneficio no cambia hasta que anotes el valor real): ${pend.map((f) => esc(f.nombre) + " " + eur(f.pendiente)).join(", ")}.</div>`;
     h += `<div class="kpis">${kpi("Capital invertido", eur0(k.capital))}${kpi("Valor actual", eur0(k.valor))}${kpi("Beneficio latente", eur0(k.latente), cls(k.latente))}${kpi("Beneficio total", eur0(k.total), cls(k.total), "latente + cobrado de cerradas")}</div>`;
-    h += card("Reparto de la cartera", seg("invRep", [["inversion", "Por inversión"], ["tipo", "Por tipo"]], S.invRep) + chart("c_rep", (el) => C.donut(el, { rows: eng.reparto(S.invMes, S.invRep), center1: eur0(k.valor), center2: "valor actual" })));
+    h += card("Reparto de la cartera", seg("invRep", [["inversion", "Por inversión"], ["tipo", "Por tipo"]], S.invRep) + chart("c_rep", (el) => C.donut(el, { rows: eng.reparto(ymI, S.invRep), center1: eur0(k.valor), center2: "valor actual" })));
     const rows = inv.activas.map((f) => tr([`${esc(f.nombre)}<small class="sub">${esc(f.plataforma || "")}</small>`, eur0(f.neto), eur0(f.valor), `${money(f.beneficio)}<small class="sub ${cls(f.rentab || 0)}">${f.rentab == null ? "" : pct(f.rentab)}</small>`]));
     rows.push(tr(["Total activas", eur0(k.capital), eur0(k.valor), `${money(k.latente)}<small class="sub">${k.capital ? pct(k.latente / k.capital) : ""}</small>`], "tot"));
     h += card("Inversiones activas", tbl(["Inversión", "Aportado", "Valor", "Beneficio"], rows));
-    if (inv.cerradas.length) h += card("Inversiones cerradas", tbl(["Inversión", "Aportado", "Recibido", "Beneficio"], inv.cerradas.map((f) => tr([esc(f.nombre), eur(f.bruto), eur(f.bruto + f.beneficio), money(f.beneficio)]))));
+    if (inv.cerradas.length) h += card("Inversiones cerradas", tbl(["Inversión", "Aportado", "Recibido", "Beneficio"], inv.cerradas.map((f) => tr([esc(f.nombre), eur(f.bruto), eur(f.bruto + f.beneficio), `${money(f.beneficio)}<small class="sub ${cls(f.rentab || 0)}">${f.rentab == null ? "" : pct(f.rentab)}</small>`]))));
     h += card("Evolución de las inversiones", `<div class="filters"><label>Desde ${mInput("invDesde", S.invDesde)}</label><label>Hasta ${mInput("invHasta", S.invHasta)}</label></div>` +
-      chart("c_ie", (el) => { const s = eng.serieInversiones(S.invDesde, S.invHasta); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Valor", color: "#2A7F86", data: s.map((r) => r.valor) }, { name: "Aportado", color: "#9AA5B1", data: s.map((r) => r.aportado), dash: true }, { name: "Beneficio", color: "#2E7D32", data: s.map((r) => r.beneficio) }] }); }));
+      `<h4 class="sub-h">Valor y aportado</h4>` + chart("c_ie", (el) => { const s = eng.serieInversiones(S.invDesde, S.invHasta); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Valor", color: "#2A7F86", data: s.map((r) => r.valor) }, { name: "Aportado", color: "#9AA5B1", data: s.map((r) => r.aportado), dash: true }] }); }) +
+      `<h4 class="sub-h">Beneficio</h4>` + chart("c_ib", (el) => { const s = eng.serieInversiones(S.invDesde, S.invHasta); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Beneficio", color: "#2E7D32", data: s.map((r) => r.beneficio) }] }); }));
     return h;
   }
 
@@ -991,7 +1001,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     const b = e.target.closest("button, [data-act]"); if (!b) return;
     if (b.dataset.tab) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
     else if (b.dataset.seg) { const [a, k] = b.dataset.seg.split("."); if (k) S[a][k] = b.dataset.v; else S[a] = b.dataset.v; render(); }
-    else if (b.dataset.chip) { S.igYear = LY; if (b.dataset.chip === "mes") { S.igDesde = LM; S.igHasta = LM; } else { S.igDesde = 1; S.igHasta = 12; } render(); }
+    else if (b.dataset.chip) { if (b.dataset.chip === "mes") { S.pDesde = last; S.pHasta = last; } render(); }
     else if (b.dataset.act) actions(b);
     else if (false) exportDatos();
     else if (b.dataset.act === "json") download("finanzas_backup.json", JSON.stringify(window.SEED), "application/json");
@@ -1037,6 +1047,8 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "iaDel") { window.FinLLM.setKey(""); render(); toast("Clave borrada"); }
     else if (a === "iaTest") guard(async () => { const k = val("#ia_key"); if (k) window.FinLLM.setKey(k); window.FinLLM.setModel(val("#ia_model")); toast("Probando…"); const m = await window.FinLLM.probar(); toast("Groq responde ✓ (modelo " + m + ")"); });
     else if (a === "saldoHoy") { S.saldoHoy = true; render(); }
+    else if (a === "compVista") { S.compVista = b.dataset.v; render(); }
+    else if (a === "invHoy") { S.invHoy = true; render(); }
     else if (a === "mfGo") { document.activeElement && document.activeElement.blur(); render(); }
     else if (a === "mfClear") { S.mf = { q: "", desde: "", hasta: "", cuenta: "", tipo: "", cat: "", rev: false, min: "", max: "", n: 40 }; render(); }
     else if (a === "mfMore") { S.mf.n = (S.mf.n || 40) + 40; render(); }
@@ -1082,6 +1094,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (el.id === "iv_mes") { ES.invMes = el.value; render(); return; }
     const k = e.target.dataset && e.target.dataset.k; if (!k) return;
     if (k === "saldoMes") S.saldoHoy = false;
+    if (k === "invMes") S.invHoy = false;
     const v = e.target.value; S[k] = /^\d+$/.test(v) && k !== "igYear" && k !== "anioYear" && k !== "casaYear" ? Number(v) : v;
     if (["igYear", "anioYear"].includes(k)) S[k] = Number(v);
     if (k === "casaYear" && v !== "Todo") S[k] = Number(v);

@@ -96,3 +96,4 @@ input.nm{width:130px;font-weight:600}
 .acrow{display:flex;gap:4px;align-items:stretch}.acrow.on .acname{border-color:#2A7F86;background:#e8f4f5}
 .acname{flex:1;text-align:left;padding:9px 10px;border:1px solid #ddd;border-radius:10px;background:#fff;font-size:15px;display:flex;flex-direction:column}.acname small{color:#777;font-size:11px}
 .acx{border:1px solid #ddd;background:#fff;border-radius:10px;width:36px;font-size:15px}
+.chips button.on{background:var(--teal);color:#fff;border-color:var(--teal)}.chips{flex-wrap:wrap}.sub-h{margin:12px 2px 4px;font-size:14px;color:var(--navy)}

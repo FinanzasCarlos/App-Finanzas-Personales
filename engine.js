@@ -170,16 +170,19 @@
     const entrada = this.gastoCat(this.ENTRADA, "0000-01-01", hasta);
     const amort = this.gastoCat(this.AMORT, "0000-01-01", hasta);
     /* Coste de la vivienda: lo registrado como entrada + amortización de cada inmueble; si no hay movimientos, lo pagado según su ficha (precio − capital pendiente). */
-    let casaCoste = 0;
+    let casaCoste = 0; const porInm = [];
     if (!this.inmuebles.length) casaCoste = entrada + amort;
     for (const x of this.inmuebles) {
       const mv = this.gastoCat(this.ENTRADA.concat(this.AMORT), "0000-01-01", hasta, x.id);
-      casaCoste += mv > 0.005 ? mv : (hasta >= x.compra ? (x.precio || 0) - this.capitalPendiente(hasta, x.id) : 0);
+      const cx = mv > 0.005 ? mv : (hasta >= x.compra ? (x.precio || 0) - this.capitalPendiente(hasta, x.id) : 0);
+      casaCoste += cx;
+      const vx = this.valorInm(x, hasta), kx = this.capitalPendiente(hasta, x.id);
+      porInm.push({ nombre: x.nombre, coste: r2(cx), valor: vx, capital: r2(kx), equity: r2(vx - kx) });
     }
     const valor = this.valorVivienda(hasta), capital = this.capitalPendiente(hasta);
     return {
       bancos, invs, saldoCuentas, saldoInv, saldo, actualizado, plusvalia: r2(actualizado - saldo),
-      casa: { entrada: r2(entrada), amort: r2(amort), coste: r2(casaCoste), valor, capital: r2(capital), equity: r2(valor - capital) },
+      casa: { porInm, entrada: r2(entrada), amort: r2(amort), coste: r2(casaCoste), valor, capital: r2(capital), equity: r2(valor - capital) },
       opcion1: r2(actualizado + casaCoste), coste: r2(saldo + casaCoste), opcion2: r2(actualizado + valor - capital),
       liquido: tot(bancos, "saldo"), invertido: tot(invs, "actualizado"),
     };
