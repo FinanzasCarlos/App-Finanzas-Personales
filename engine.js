@@ -156,13 +156,31 @@
   P.valorVivienda = function (hasta, inm) { return this.inmueblesSel(inm).reduce((s, x) => s + this.valorInm(x, hasta), 0); };
 
   /* ---------- Saldo y patrimonio ---------- */
+  /* Impuesto estimado sobre una ganancia (base del ahorro, escala estatal+autonómica 2026: 19% hasta 6.000, 21% hasta 50.000, 23% hasta 200.000, 27% hasta 300.000, 30% el resto). Sin ganancia = 0. */
+  const AHORRO = [[6000, 0.19], [50000, 0.21], [200000, 0.23], [300000, 0.27], [Infinity, 0.30]];
+  P.impuestoAhorro = function (g) {
+    if (!(g > 0)) return 0;
+    let rest = g, prev = 0, t = 0;
+    for (const [lim, tp] of AHORRO) { const part = Math.min(rest, lim - prev); t += part * tp; rest -= part; prev = lim; if (rest <= 0) break; }
+    return r2(t);
+  };
+  P.impuestoInvPorCuenta = function (ym) { // impuesto estimado sobre la plusvalía latente de cada inversión (por cuenta)
+    const out = {}, S = this.invSeries();
+    for (const n of Object.keys(S)) {
+      const m = S[n].meta; if (this.invClasifica(m, ym) !== "activa") continue;
+      const e = this.invEstado(n, ym);
+      out[m.cuenta] = (out[m.cuenta] || 0) + (e.valor > 0 ? this.impuestoAhorro(e.valor - e.neto) : 0);
+    }
+    return out;
+  };
   P.saldoPatrimonio = function (hasta, excel) {
     const ym = ymOf(hasta);
     const lat = this.latentePorCuenta(ym, !!excel);
     const grupos = [];
     for (const c of this.cuentas) if (c.suma && !grupos.find((g) => g.grupo === c.grupo)) grupos.push({ grupo: c.grupo, tipo: c.tipo, saldo: 0 });
     for (const c of this.cuentas) if (c.suma) grupos.find((g) => g.grupo === c.grupo).saldo += this.saldoCuenta(c.cuenta, hasta);
-    for (const g of grupos) { g.saldo = r2(g.saldo); g.plusvalia = r2(lat[g.grupo] || 0); g.actualizado = r2(g.saldo + g.plusvalia); }
+    const impI = this.impuestoInvPorCuenta(ym);
+    for (const g of grupos) { g.saldo = r2(g.saldo); g.plusvalia = r2(lat[g.grupo] || 0); g.actualizado = r2(g.saldo + g.plusvalia); g.impuesto = g.tipo === "Inversión" ? r2(impI[g.grupo] || 0) : 0; g.neto = r2(g.actualizado - g.impuesto); }
     const bancos = grupos.filter((g) => g.tipo !== "Inversión"), invs = grupos.filter((g) => g.tipo === "Inversión");
     const tot = (a, k) => r2(a.reduce((s, x) => s + x[k], 0));
     const saldoCuentas = tot(bancos, "saldo"), saldoInv = tot(invs, "saldo");
@@ -177,20 +195,23 @@
       const cx = mv > 0.005 ? mv : (hasta >= x.compra ? (x.precio || 0) - this.capitalPendiente(hasta, x.id) : 0);
       casaCoste += cx;
       const vx = this.valorInm(x, hasta), kx = this.capitalPendiente(hasta, x.id);
-      porInm.push({ nombre: x.nombre, coste: r2(cx), valor: vx, capital: r2(kx), equity: r2(vx - kx) });
+      const impx = hasta >= x.compra && x.precio > 0 ? this.impuestoAhorro(vx - x.precio) : 0;
+      porInm.push({ nombre: x.nombre, coste: r2(cx), valor: vx, capital: r2(kx), equity: r2(vx - kx), impuesto: impx, neto: r2(vx - kx - impx) });
     }
     const valor = this.valorVivienda(hasta), capital = this.capitalPendiente(hasta);
     return {
       bancos, invs, saldoCuentas, saldoInv, saldo, actualizado, plusvalia: r2(actualizado - saldo),
-      casa: { porInm, entrada: r2(entrada), amort: r2(amort), coste: r2(casaCoste), valor, capital: r2(capital), equity: r2(valor - capital) },
+      casa: { porInm, impuesto: r2(porInm.reduce((s, x) => s + x.impuesto, 0)), neto: r2(porInm.reduce((s, x) => s + x.neto, 0)) || r2(valor - capital), entrada: r2(entrada), amort: r2(amort), coste: r2(casaCoste), valor, capital: r2(capital), equity: r2(valor - capital) },
       opcion1: r2(actualizado + casaCoste), coste: r2(saldo + casaCoste), opcion2: r2(actualizado + valor - capital),
       liquido: tot(bancos, "saldo"), invertido: tot(invs, "actualizado"),
+      invNeto: tot(invs, "neto"), impuestoInv: tot(invs, "impuesto"),
+      vpn: r2(tot(bancos, "saldo") + tot(invs, "neto") + (porInm.length ? porInm.reduce((s, x) => s + x.neto, 0) : valor - capital)),
     };
   };
   P.serieSaldo = function (desdeYm, hastaYm) {
     return monthsBetween(desdeYm, hastaYm).map((ym) => {
       const sp = this.saldoPatrimonio(eomYm(ym));
-      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, coste: sp.coste, opcion2: sp.opcion2, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.coste };
+      return { ym, saldo: sp.saldo, actualizado: sp.actualizado, opcion1: sp.opcion1, coste: sp.coste, opcion2: sp.opcion2, vpn: sp.vpn, liquido: sp.liquido, invertido: sp.invertido, casa: sp.casa.coste };
     });
   };
 

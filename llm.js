@@ -21,10 +21,11 @@ REGLAS
 5. "fecha": formato ISO. Usa la fecha de hoy que se te da para "hoy", "ayer", "el lunes", "el 15", etc. Si no dice fecha, hoy.
 6. Tarjeta Cobee: un gasto pagado con Cobee es cuenta "Cobee", tipo Gasto, "mesCobee" = el mes que diga el usuario o, si no, el mes de la fecha (YYYY-MM). Si ese gasto con Cobee se compensa con dietas, o el usuario dice que reste de "Otros ingresos", es UNA sola fila: cuenta "Cobee", tipo "Ingreso", categoria "Otros ingresos", importe NEGATIVO, con mesCobee.
 7. Comida pagada con otra cuenta que la empresa devolverá como dieta: una fila tipo Ingreso, categoria "Otros ingresos", importe NEGATIVO, en esa cuenta.
-8. Reembolso: alguien devuelve parte o todo de un gasto: tipo Reembolso, importe positivo, misma categoría que ese gasto. Si hay un gasto en "Gastos candidatos", pon su id en "vinculado". Si en la misma frase se cuenta el gasto y su reembolso, crea las dos filas y en el reembolso pon "vinculado":"fila:N" (N = posición del gasto en la lista, empezando en 1).
+8. Reembolso: alguien devuelve parte o todo de un gasto: tipo Reembolso, importe positivo, misma categoría que ese gasto. Mira la lista "Gastos candidatos" (id | fecha | cuenta | categoría | concepto | importe | ya devuelto): si el motivo/concepto del reembolso se parece al de uno de ellos y su fecha es cercana (normalmente de los días o semanas previos), pon su id en "vinculado" SIN que el usuario lo diga; si ninguno encaja claramente, déjalo vacío. Prefiere el más reciente y el que aún no esté devuelto del todo. Si en la misma frase se cuenta el gasto y su reembolso, crea las dos filas y en el reembolso pon "vinculado":"fila:N" (N = posición del gasto en la lista, empezando en 1).
 9. Traspaso a/desde una cuenta de tipo Inversión (aportación o retirada): dos filas como en la regla 1; en la fila de la cuenta de inversión rellena "inversion" con el nombre EXACTO de la lista de inversiones si se deduce de la frase, o "" si no.
 10. El valor de una inversión a fin de mes ("el MSCI World vale 2.100,50") va en "valores" (inversion exacta de la lista, mes YYYY-MM, valor), NO en movimientos.
 11. No inventes datos. Si algo es dudoso: revisar=true, "nota" corta, y añádelo a "dudas" en una frase.
+11b. AÑOS Y MESES: un año (2025, 2026, 2027…) o un mes NUNCA son el importe. El importe es la cantidad en euros del gasto. Si el usuario dice el "mes Cobee" (p. ej. "mes Cobee marzo", "Cobee de febrero 2026"), "mesCobee" = ese mes en YYYY-MM (año del movimiento salvo que diga otro) y NO la fecha del movimiento; la fecha del movimiento es solo la de la compra.
 12b. Si la categoría es de casa y hay varios inmuebles (lista "Inmuebles"), rellena "inmueble" con el nombre EXACTO del inmueble mencionado; si no se menciona, vacío.
 12. Varios movimientos en la frase → varios objetos. "traspaso", "inversion", "vinculado", "mesCobee" y "nota" van vacíos si no aplican.`;
 
@@ -41,10 +42,9 @@ REGLAS
     const TJ = ctx.cuentas.filter((c) => c.tipo === "Tarjeta sin saldo").map((c) => c.cuenta); push(ctx.datos.filter((r) => TJ.includes(r.cuenta)).slice(-3));
     push(ctx.datos.filter((r) => r.tipo === "Ingreso" && r.importe < 0).slice(-3));
     let cand = "";
-    if (/devuelv|devolv|reembols|bizum|mitad|me paga|me pagan/i.test(texto)) {
-      const q = new Set(P().tokens(texto));
-      const g = ctx.datos.filter((r) => r.tipo === "Gasto" && r.cuenta !== "(ajuste)").slice(-250).map((r) => ({ r, s: P().tokens(r.concepto).filter((t) => q.has(t)).length })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || b.r.id - a.r.id).slice(0, 6);
-      if (g.length) cand = "\nGastos candidatos (id | fecha | cuenta | categoría | concepto | importe):\n" + g.map((x) => `${x.r.id} | ${x.r.fecha} | ${x.r.cuenta} | ${x.r.cat} | ${x.r.concepto} | ${x.r.importe}`).join("\n");
+    if (/devuelv|devolv|devoluc|reembols|bizum|mitad|me paga|me pagan|su parte|a medias|me ha dado|me pasa|me transfier|me debe|dividid/i.test(texto)) {
+      const g = rankGastos(ctx, texto, ctx.hoy).slice(0, 8);
+      if (g.length) cand = "\nGastos candidatos (id | fecha | cuenta | categoría | concepto | importe | ya devuelto):\n" + g.map((x) => `${x.r.id} | ${x.r.fecha} | ${x.r.cuenta} | ${x.r.cat} | ${x.r.concepto} | ${x.r.importe} | ${x.dev}`).join("\n");
     }
     return `Hoy es ${hoy} (${DIAS[d.getUTCDay()]}).
 Cuentas: ${cuentas}
@@ -99,7 +99,46 @@ Frase dictada: «${texto}»`;
     return valores.find((x) => norm(x) === n) || valores.find((x) => norm(x).replace(/^casa - /, "") === n) || null;
   }
 
-  function convertir(json, ctx, texto) {
+  /* ---- gastos candidatos para vincular un reembolso ---- */
+  const dias = (a, b) => (Date.parse(a) - Date.parse(b)) / 864e5;
+  function rankGastos(ctx, texto, fecha, cat) {
+    const q = new Set(P().tokens(texto + " " + (cat || ""))), out = [];
+    for (const r of ctx.datos) {
+      if (r.tipo !== "Gasto" || r.cuenta === "(ajuste)") continue;
+      const dd = dias(fecha, r.fecha); if (dd < -1 || dd > 120) continue;
+      const dt = P().tokens(r.concepto + " " + r.cat); if (!dt.length) continue;
+      const common = dt.filter((x) => q.has(x)).length;
+      let s = common / Math.max(1, Math.min(dt.length, q.size || 1));
+      if (cat && r.cat === cat) s += 0.35;
+      s += dd <= 3 ? 0.4 : dd <= 10 ? 0.3 : dd <= 30 ? 0.15 : dd <= 60 ? 0.05 : 0;
+      const dev = ctx.datos.filter((x) => x.vinc === r.id).reduce((a, x) => a + x.importe, 0);
+      if (dev >= -r.importe - 0.005) continue; // ya devuelto del todo
+      out.push({ r, s, common, dd, dev: r2(dev) });
+    }
+    return out.sort((a, b) => b.s - a.s || a.dd - b.dd);
+  }
+  /* ---- «mes Cobee» dicho por el usuario ---- */
+  const MESN = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const MESRX = "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sept|sep|set|oct|nov|dic";
+  const mesIdx = (w) => { w = w.toLowerCase(); let i = MESN.findIndex((m) => m === w || (w === "setiembre" && m === "septiembre")); if (i < 0) i = MESN.findIndex((m) => m.startsWith(w.slice(0, 3))); return i; };
+  function extraerMesTarjeta(texto, nombre) {
+    if (!nombre) return { texto, mes: null };
+    const N = nombre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pre = `(?:(?:del?\\s+)?mes\\s+(?:de\\s+|del\\s+)?(?:la\\s+)?(?:tarjeta\\s+)?${N}|${N}\\s+(?:del?\\s+)?(?:mes\\s+)?(?:de\\s+)?)\\s*:?\\s*(?:de\\s+|del\\s+)?`;
+    const rxTxt = new RegExp(pre + `(${MESRX})\\b\\.?(?:\\s*(?:de|del)?\\s*(20\\d\\d))?`, "i");
+    const rxNum = new RegExp(pre + `(?:(\\d{1,2})[\\/\\-](20\\d\\d)|(20\\d\\d)-(\\d{2}))`, "i");
+    let m = texto.match(rxTxt);
+    if (m) { const i = mesIdx(m[1]); if (i >= 0) return { texto: texto.replace(m[0], m[0].toLowerCase().startsWith(nombre.toLowerCase()) ? nombre + " " : " ").replace(/\s{2,}/g, " ").trim(), mes: { m: i + 1, y: m[2] ? Number(m[2]) : 0 } }; }
+    m = texto.match(rxNum);
+    if (m) { const mm = Number(m[1] || m[4]), y = Number(m[2] || m[3]); if (mm >= 1 && mm <= 12) return { texto: texto.replace(m[0], m[0].toLowerCase().startsWith(nombre.toLowerCase()) ? nombre + " " : " ").replace(/\s{2,}/g, " ").trim(), mes: { m: mm, y } }; }
+    return { texto, mes: null };
+  }
+  function resolverMes(mes, fecha) {
+    let y = mes.y; if (!y) { y = Number(fecha.slice(0, 4)); const fm = Number(fecha.slice(5, 7)); if (mes.m > fm + 1) y -= 1; }
+    return `${y}-${String(mes.m).padStart(2, "0")}`;
+  }
+
+  function convertir(json, ctx, texto, mesForzado) {
     const avisos = [], filas = [], invValor = [];
     const cuentasN = ctx.cuentas.map((c) => c.cuenta), cats = ctx.listas.map((l) => l.cat), invN = ctx.invMeta.map((m) => m.nombre);
     const tipoCta = (n) => (ctx.cuentas.find((c) => c.cuenta === n) || {}).tipo;
@@ -116,12 +155,16 @@ Frase dictada: «${texto}»`;
       imp = r2(imp);
       if (tipo === "Gasto") imp = -Math.abs(imp); else if (tipo === "Reembolso") imp = Math.abs(imp);
       let fecha = /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || "") ? m.fecha : ctx.hoy; if (!/^\d{4}-\d{2}-\d{2}$/.test(m.fecha || "")) { avisos.push(`Fila ${i + 1}: fecha no entendida; puesta hoy.`); rev = "Sí"; }
-      let mesCobee = tipoCta(cuenta) === "Tarjeta sin saldo" ? (/^\d{4}-\d{2}$/.test(m.mesCobee || "") ? m.mesCobee : fecha.slice(0, 7)) : "";
+      let mesCobee = tipoCta(cuenta) === "Tarjeta sin saldo" ? (mesForzado ? resolverMes(mesForzado, fecha) : /^\d{4}-\d{2}$/.test(m.mesCobee || "") ? m.mesCobee : fecha.slice(0, 7)) : "";
       let grupoKey = null; if (tipo === "Traspaso") { const k = String(m.traspaso || "t1"); if (!gk[k]) gk[k] = "t" + (++kn); grupoKey = gk[k]; }
       let inv; if (tipo === "Traspaso" && tipoCta(cuenta) === "Inversión") { const dela = ctx.invMeta.filter((x) => x.cuenta === cuenta && x.estado !== "Cerrada").map((x) => x.nombre); const q = norm(String(m.inversion || "")).replace(/\s+/g, ""); inv = matchLista(m.inversion, dela) || (q ? dela.find((x) => norm(x).replace(/\s+/g, "").startsWith(q)) : "") || ""; if (!inv) { const l = ctx.invMeta.filter((x) => x.cuenta === cuenta && x.estado !== "Cerrada"); if (l.length === 1) inv = l[0].nombre; } }
       let vinc = null, vincLocal = null; const vs = String(m.vinculado == null ? "" : m.vinculado);
       if (/^fila:\d+$/i.test(vs)) vincLocal = Number(vs.split(":")[1]) - 1; else if (/^\d+$/.test(vs) && ctx.datos.some((d) => d.id === Number(vs))) vinc = Number(vs);
-      if (tipo === "Reembolso" && vincLocal == null && vinc == null) { rev = "Sí"; nota = nota || "indica el gasto que reduce (Vinculado a)"; }
+      if (tipo === "Reembolso" && vincLocal == null && vinc == null) {
+        const rk = rankGastos(ctx, String(m.concepto || "") + " " + (texto || ""), fecha, cat), b = rk[0];
+        if (b && b.s >= 0.7 && b.common > 0 && (!rk[1] || b.s - rk[1].s >= 0.1 || b.dd <= rk[1].dd)) { vinc = b.r.id; if (b.r.cat !== cat) cat = b.r.cat; nota = (nota ? nota + " · " : "") + `vinculado a #${b.r.id} ${b.r.concepto} (${b.r.fecha.split("-").reverse().join("/")})`; }
+        else { rev = "Sí"; nota = nota || "indica el gasto que reduce (Vinculado a)"; }
+      }
       const inmu = (ctx.inmuebles || []).find((x) => norm(x.nombre) === norm(String(m.inmueble || "")));
       filas.push({ fecha, mesCobee, inmueble: inmu ? inmu.id : undefined, cuenta, tipo, cat, concepto: String(m.concepto || "").trim(), importe: imp, vinc, vincLocal, grupoKey, revisar: rev, filaOrig: null, catAnt: "", _nota: nota, inv });
     });
@@ -140,10 +183,12 @@ Frase dictada: «${texto}»`;
 
   async function interpretar(texto, ctx) {
     const key = getKey(); if (!key) throw new Error("Falta la clave de Groq (Inputs → Otros).");
-    const msgs = [{ role: "system", content: systemFor(ctx) }, { role: "user", content: contexto(texto, ctx) }];
+    const T0 = ((ctx.cuentas || []).find((c) => c.tipo === "Tarjeta sin saldo") || {}).cuenta || "";
+    const ex = extraerMesTarjeta(texto, T0), txt = ex.texto;
+    const msgs = [{ role: "system", content: systemFor(ctx) }, { role: "user", content: contexto(txt, ctx) }];
     const { out } = await conModelo(key, msgs);
     let json; try { json = JSON.parse(out); } catch (e) { const m = out.match(/\{[\s\S]*\}/); if (!m) throw new Error("La IA no devolvió un JSON válido."); json = JSON.parse(m[0]); }
-    return convertir(json, ctx, texto);
+    return convertir(json, ctx, txt, ex.mes);
   }
   async function probar() {
     const key = getKey(); if (!key) throw new Error("Escribe y guarda primero la clave.");
@@ -156,5 +201,5 @@ Frase dictada: «${texto}»`;
     let t = SYSTEM0; if (!T.length) t = t.split("\n").filter((l) => !/^(6|7)\. /.test(l)).join("\n"); else t = t.replace(/Cobee/g, T[0]);
     return t;
   }
-  root.FinLLM = { interpretar, probar, getModel, setModel, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, SYSTEM: SYSTEM0 };
+  root.FinLLM = { interpretar, probar, getModel, setModel, getKey, setKey, iaOn, setIaOn, _contexto: contexto, _convertir: convertir, _extraerMes: extraerMesTarjeta, SYSTEM: SYSTEM0 };
 })(window);

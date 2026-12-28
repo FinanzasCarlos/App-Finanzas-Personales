@@ -129,7 +129,8 @@
       svg += `<path d="M${p(R, a0)} A${R} ${R} 0 ${large} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${large} 0 ${p(r, a0)} Z" fill="${x.color}"/>`; a0 += (x.valor / tot) * Math.PI * 2;
     });
     svg += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" class="dc1">${o.center1 || ""}</text><text x="${cx}" y="${cy + 14}" text-anchor="middle" class="dc2">${o.center2 || ""}</text></svg>`;
-    const list = rows.map((x) => `<li><i style="background:${x.color}"></i><span>${esc(x.etiqueta)}</span><b>${pct(x.valor / tot, 1)}</b><em>${eur0(x.valor)}</em></li>`).join("");
+    const fe = o.decimales ? eur : eur0;
+    const list = rows.map((x) => `<li><i style="background:${x.color}"></i><span>${esc(x.etiqueta)}</span><b>${pct(x.valor / tot, 1)}</b><em>${fe(x.valor)}</em></li>`).join("") + (o.total != null ? `<li class="dtot"><span>Total</span><em>${fe(o.total)}</em></li>` : "");
     el.innerHTML = `<div class="donutwrap">${svg}<ul class="dlist">${list}</ul></div>`;
   }
 

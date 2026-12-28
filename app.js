@@ -49,15 +49,10 @@
   /* ================= SALDO Y PATRIMONIO ================= */
   function vSaldo() {
     const hasta = S.saldoHoy ? today : eomYm(S.saldoMes), sp = eng.saldoPatrimonio(hasta), k = sp.casa, hi = eng.tieneInversiones(), hc = eng.tieneInmuebles(), fz = window.SEED.fianza, hp = hi || hc;
-    const casaCoste = k.coste, casaMerc = k.equity, coste = S.opcion === "coste";
-    const patr = coste ? sp.coste : sp.opcion2;
+    const casaCoste = k.coste, casaMerc = k.equity;
     let h = "";
     if (LOCAL && window.SEED.datos.length >= 10) { const lb = Number(lsGet("fin_last_backup") || 0), dias = lb ? Math.floor((Date.now() - lb) / 86400000) : null; if (dias === null || dias > 30) h += `<div class="warn">⚠ ${dias === null ? "Todavía no has hecho ninguna copia de seguridad." : "Hace " + dias + " días que no haces una copia de seguridad."} Tus datos solo están en este móvil. <button class="btn sm" data-act="json">Descargar copia ahora</button></div>`; }
     h += `<div class="filters"><label>Mes ${mInput("saldoMes", S.saldoMes)}</label><button class="chipb ${S.saldoHoy ? "on" : ""}" data-act="saldoHoy">Hoy</button></div><p class="muted" style="margin:-6px 4px 10px">Datos a ${fechaEs(hasta)}</p>`;
-    const kp = [kpi("Saldo actual", eur0(sp.saldo))];
-    if (hi) kp.push(kpi("Saldo actualizado", eur0(sp.actualizado), "", "con plusvalías de inversiones"));
-    if (hp) { kp.push(kpi("Patrimonio · a coste", eur0(sp.coste), "", "lo que has puesto")); kp.push(kpi("Patrimonio · a mercado", eur0(sp.opcion2), "", hc ? "saldo + valor − hipoteca" : "saldo actualizado")); }
-    h += `<div class="kpis">${kp.join("")}</div>`;
     if (hc) { const nt = eng.inmuebles.map((x) => { const i = eng.valorInmInfo(x, hasta); return i.origen === "serie" && i.mes < hasta.slice(0, 7) ? `«${esc(x.nombre)}»: valor de ${lblYm(i.mes)}` : i.origen === "compra" ? `«${esc(x.nombre)}»: precio de compra` : ""; }).filter(Boolean); if (nt.length) h += `<p class="muted" style="margin:-4px 4px 10px">Sin valor apuntado en este mes, se usa el último: ${nt.join(" · ")}.</p>`; }
     {
       const PAL = ["#2A7F86", "#D49A00", "#1F3A5F", "#5B8DB8", "#2E7D32", "#B5523B", "#7A5C99", "#8A9A5B", "#C47F9E", "#6B7B8C"];
@@ -65,32 +60,35 @@
       const cols = (arr) => arr.map((r, i) => Object.assign(r, { color: PAL[i % PAL.length] }));
       const tabs = [["todo", "Todo"], ["dinero", "Dinero"]]; if (hi) tabs.push(["inv", "Inversiones"]); if (hc) tabs.push(["casa", "Casa"]);
       if (!tabs.some((t) => t[0] === S.compVista)) S.compVista = "todo";
-      let rowsD, tit, c2, tot;
+      if (!["coste", "mercado", "vpn"].includes(S.opcion)) S.opcion = "coste";
+      const modo = S.opcion, mV = modo === "vpn", mC = modo === "coste";
+      const vInv = (g) => (mC ? g.saldo : mV ? g.neto : g.actualizado), vCasa = (x) => (mC ? x.coste : mV ? x.neto : x.equity);
+      const sumInv = mC ? sp.saldoInv : mV ? sp.invNeto : sp.invertido, sumCasa = mC ? casaCoste : mV ? k.neto : casaMerc;
+      let rowsD, c2, tot;
       if (S.compVista === "dinero") {
         rowsD = cols(sp.bancos.filter((g) => nz(g.saldo)).map((g) => ({ etiqueta: g.grupo, valor: Math.max(0, g.saldo) }))); tot = sp.saldoCuentas; c2 = "dinero";
       } else if (S.compVista === "inv") {
-        rowsD = cols(sp.invs.filter((g) => nz(g.saldo) || nz(g.actualizado)).map((g) => ({ etiqueta: g.grupo, valor: Math.max(0, coste ? g.saldo : g.actualizado) }))); tot = coste ? sp.saldoInv : sp.invertido; c2 = coste ? "aportado" : "valor actual";
+        rowsD = cols(sp.invs.filter((g) => nz(g.saldo) || nz(g.actualizado)).map((g) => ({ etiqueta: g.grupo, valor: Math.max(0, vInv(g)) }))); tot = sumInv; c2 = mC ? "aportado" : mV ? "neto de impuestos" : "valor actual";
       } else if (S.compVista === "casa") {
-        rowsD = cols(k.porInm.map((x) => ({ etiqueta: x.nombre, valor: Math.max(0, coste ? x.coste : x.equity) }))); tot = coste ? casaCoste : casaMerc; c2 = coste ? "pagado" : "valor − hipoteca";
+        rowsD = cols(k.porInm.map((x) => ({ etiqueta: x.nombre, valor: Math.max(0, vCasa(x)) }))); tot = sumCasa; c2 = mC ? "pagado" : mV ? "neto de impuestos" : "valor − hipoteca";
       } else {
+        const sf = mC ? "(a coste)" : mV ? "(neto)" : "(a mercado)";
         rowsD = [{ etiqueta: "Dinero líquido", valor: Math.max(0, sp.liquido), color: "#2A7F86" }];
-        if (hi) rowsD.push({ etiqueta: coste ? "Inversiones (aportado)" : "Inversiones (valor actual)", valor: Math.max(0, coste ? sp.saldoInv : sp.invertido), color: "#D49A00" });
-        if (hc) rowsD.push({ etiqueta: coste ? "Casa (pagado)" : "Casa (valor − hipoteca)", valor: Math.max(0, coste ? casaCoste : casaMerc), color: "#1F3A5F" });
-        tot = patr; c2 = "patrimonio";
+        if (hi) rowsD.push({ etiqueta: "Inversiones " + sf, valor: Math.max(0, sumInv), color: "#D49A00" });
+        if (hc) rowsD.push({ etiqueta: "Casa " + sf, valor: Math.max(0, sumCasa), color: "#1F3A5F" });
+        tot = sp.liquido + (hi ? sumInv : 0) + (hc ? sumCasa : 0); c2 = mV ? "VPN" : "patrimonio";
       }
       rowsD = rowsD.filter((r) => r.valor > 0.004);
-      const det = S.compVista === "dinero" ? sp.bancos.filter((g) => nz(g.saldo)).map((g) => [g.grupo, eur(g.saldo)])
-        : S.compVista === "inv" ? sp.invs.filter((g) => nz(g.saldo) || nz(g.actualizado)).map((g) => [g.grupo, coste ? eur(g.saldo) : eur(g.actualizado)])
-        : S.compVista === "casa" ? k.porInm.map((x) => [x.nombre, coste ? eur(x.coste) : eur(x.equity)]) : [];
+      const impT = (S.compVista === "inv" ? sp.impuestoInv : S.compVista === "casa" ? k.impuesto : (hi ? sp.impuestoInv : 0) + (hc ? k.impuesto : 0));
+      const nota = mV ? `<p class="muted" style="margin:8px 2px 0;font-size:12px">${impT > 0.004 ? `Impuestos estimados si vendieras todo hoy: <b>${eur(impT)}</b>. ` : "Sin plusvalías: no se descuenta nada. "}Se calcula por inversión${hc ? " y por inmueble" : ""} sobre la ganancia (valor − aportado${hc ? " / precio de compra" : ""}) con la escala del ahorro 2026 (19 % hasta 6.000 €, 21 % hasta 50.000 €, 23 % hasta 200.000 €, 27 % hasta 300.000 €, 30 % el resto). Es una estimación: no incluye gastos de compraventa ni exenciones, y las pérdidas no se compensan.</p>` : "";
       h += card("Composición del patrimonio", `<div class="chips">${tabs.map((t) => `<button class="${S.compVista === t[0] ? "on" : ""}" data-act="compVista" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>` +
-        (S.compVista === "dinero" ? "" : seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"]], S.opcion)) +
-        (rowsD.length ? chart("c_comp", (el) => C.donut(el, { rows: rowsD, center1: eur0(tot), center2: c2 })) : `<p class="muted">Sin datos que mostrar.</p>`) +
-        (det.length ? tbl(["", ""], det.map((d) => tr(d)).concat([tr(["Total", eur(tot)], "tot")])) : ""));
+        (S.compVista === "dinero" || !hp ? "" : seg("opcion", [["coste", "A coste"], ["mercado", "A mercado"], ["vpn", "VPN"]], S.opcion)) +
+        (rowsD.length ? chart("c_comp", (el) => C.donut(el, { rows: rowsD, center1: eur0(tot), center2: c2, decimales: true, total: tot })) : `<p class="muted">Sin datos que mostrar.</p>`) + nota);
     }
     h += card("Evolución del saldo" + (hp ? " y patrimonio" : ""), `<div class="filters"><label>Desde ${mInput("saldoDesde", S.saldoDesde)}</label><label>Hasta ${mInput("saldoHasta", S.saldoHasta)}</label></div>` +
       chart("c_evo", (el) => { const s = eng.serieSaldo(S.saldoDesde, S.saldoHasta); const ser = [{ name: "Saldo", color: "#2A7F86", data: s.map((r) => r.saldo) }];
         if (hi) ser.push({ name: "Saldo actualizado", color: "#5B8DB8", data: s.map((r) => r.actualizado), dash: true });
-        if (hp) ser.push({ name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.coste) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) });
+        if (hp) ser.push({ name: "Patrimonio · coste", color: "#1F3A5F", data: s.map((r) => r.coste) }, { name: "Patrimonio · mercado", color: "#D49A00", data: s.map((r) => r.opcion2) }, { name: "Patrimonio · VPN", color: "#B5523B", data: s.map((r) => r.vpn), dash: true });
         C.line(el, { x: s.map((r) => lblYm(r.ym)), series: ser }); }));
     return h;
   }
@@ -99,9 +97,9 @@
   function lineasTabla(rows, opts) {
     opts = opts || {};
     return rows.map((r) => {
-      const ok = r.presupuesto ? r.real <= r.presupuesto + 0.005 : r.real <= 0.005, pctv = r.presupuesto ? Math.min(1.3, r.real / r.presupuesto) : 0;
+      const ok = r.presupuesto ? r.real <= r.presupuesto + 0.005 : r.real <= 0.005, pctv = r.presupuesto ? Math.max(0, Math.min(1.3, r.real / r.presupuesto)) : 0;
       if (!r.real && !r.presupuesto) return "";
-      const bar = opts.ingreso ? "" : `<div class="bar"><i class="${ok ? "okb" : "kob"}" style="width:${Math.min(100, pctv * 100)}%"></i></div>`;
+      const bar = opts.ingreso ? "" : `<div class="bar"><i class="${ok ? "okb" : "kob"}" style="width:${Math.max(0, Math.min(100, pctv * 100)).toFixed(1)}%"></i></div>`;
       return `<tr><td>${esc(r.cat)}${bar}</td><td class="r muted">${r.presupuesto ? eur(r.presupuesto) : "–"}</td><td class="r ${opts.ingreso ? "pos" : ok ? "" : "neg"}">${eur(r.real)}</td></tr>`;
     }).join("");
   }
@@ -315,6 +313,10 @@
   const ES = { editId: null, movQ: "", invMes: null };
   function filtrarMov() {
     const f = S.mf, q = String(f.q || "").toLowerCase().split(/\s+/).filter(Boolean), mn = num(f.min), mx = num(f.max);
+    if (q.length === 1 && /^#?\d+$/.test(q[0])) { // búsqueda por ID: el movimiento y todo lo vinculado a él (o al que él reduce)
+      const id = Number(q[0].replace("#", "")), d0 = eng.datos.find((d) => d.id === id);
+      if (d0) { const raiz = d0.vinc != null ? d0.vinc : d0.id; return eng.datos.filter((d) => d.id === raiz || d.vinc === raiz || d.id === d0.id).sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : b.id - a.id)); }
+    }
     return eng.datos.filter((d) => {
       if (f.desde && d.fecha < f.desde) return false; if (f.hasta && d.fecha > f.hasta) return false;
       if (f.cuenta && d.cuenta !== f.cuenta) return false; if (f.tipo && d.tipo !== f.tipo) return false;
