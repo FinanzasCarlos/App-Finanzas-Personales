@@ -18,6 +18,13 @@
       db.inmuebles = db.hipoteca && db.hipoteca.compra ? [{ id: 1, nombre: "Mi vivienda", compra: db.hipoteca.compra, precio: db.hipoteca.precio, valorMercado: db.hipoteca.valorMercado, hipoteca: { capital: db.hipoteca.capital, plazo: db.hipoteca.plazo, cuotas: db.hipoteca.cuotas } }] : [];
     }
     if (!Array.isArray(db.pendientes)) db.pendientes = undefined;
+    (db.listas || []).forEach((l) => { // presupuestos antiguos (anual/solo año/puntual/extra) -> importe mensual equivalente
+      if (l.mig) return; l.mig = 1;
+      const f = (c) => (c == null ? c : Math.round(((l.period === "Anual" || l.period === "Solo año completo" || l.period === "Puntual" ? c / 12 : c) + Number(l.extra || 0) / 12 * (c == null ? 0 : 1)) * 100) / 100);
+      if (l.presupuesto != null || l.extra) l.presupuesto = f(l.presupuesto != null ? l.presupuesto : 0);
+      if (l.presInm) Object.keys(l.presInm).forEach((id) => { l.presInm[id] = Math.round((l.presInm[id] / (l.period === "Anual" || l.period === "Solo año completo" || l.period === "Puntual" ? 12 : 1)) * 100) / 100; });
+      l.period = "Mensual"; l.extra = null;
+    });
     db.invMeta = db.invMeta || []; db.invAport = db.invAport || []; db.invValor = db.invValor || []; db.listas = db.listas || []; db.cuentas = db.cuentas || [];
     return db;
   }
@@ -216,16 +223,20 @@
   };
 
   /* ---------- presupuestos ---------- */
-  P.presupuesto = function (l, desde, hasta, meses) {
-    if (l.presupuesto == null) return 0;
-    const c = l.presupuesto, p = l.period;
-    if (p === "Solo año completo") return meses === 12 ? c : 0;
-    if (p === "Puntual") {
-      const y = Number(desde.slice(0, 4));
-      const mov = this.sum((d) => d.cat === l.cat && d.fecha >= `${y}-01-01` && d.fecha <= `${y}-12-31`);
-      return meses === 12 && Math.abs(mov) > 1e-9 ? c : 0;
-    }
-    return c * (p === "Anual" ? meses / 12 : meses) + (meses === 12 ? Number(l.extra || 0) : 0);
+  /* Presupuesto mensual de una categoría en un mes (k = "_" total de la categoría, o id de inmueble).
+     Prioridad: excepción de ese mes (pu) > último cambio «desde este mes» (pm) anterior o igual > importe base. */
+  P.presMes = function (l, ym, k) {
+    k = k == null ? "_" : String(k);
+    const pu = l.pu && l.pu[k]; if (pu && pu[ym] != null) return pu[ym];
+    const pm = l.pm && l.pm[k]; if (pm) { let best = null; for (const m in pm) if (m <= ym && (best == null || m > best)) best = m; if (best != null) return pm[best]; }
+    return this.presBase(l, k);
+  };
+  P.presBase = function (l, k) { k = k == null ? "_" : String(k); const b = k === "_" ? l.presupuesto : (l.presInm && l.presInm[k] != null ? l.presInm[k] : l.presupuesto); return b == null ? 0 : b; };
+  P.presupuesto = function (l, desde, hasta, meses, k) { // suma mes a mes del periodo
+    let y = Number(desde.slice(0, 4)), m = Number(desde.slice(5, 7)), s = 0;
+    const y2 = Number(hasta.slice(0, 4)), m2 = Number(hasta.slice(5, 7));
+    while (y < y2 || (y === y2 && m <= m2)) { s += this.presMes(l, `${y}-${String(m).padStart(2, "0")}`, k); m++; if (m > 12) { m = 1; y++; } }
+    return Math.round(s * 100) / 100;
   };
 
   /* ---------- Ingresos y gastos del periodo ---------- */
@@ -234,7 +245,7 @@
   P.casaPeriodo = function (desde, hasta, inm, meses) {
     meses = meses || ((Number(hasta.slice(0, 4)) - Number(desde.slice(0, 4))) * 12 + Number(hasta.slice(5, 7)) - Number(desde.slice(5, 7)) + 1);
     const sel = this.inmueblesSel(inm).filter((x) => hasta >= x.compra);
-    const preCat = (c) => { const l = this.listas.find((x) => x.cat === c); if (!l) return 0; return sel.reduce((s, x) => s + this.presupuesto(l.presInm && l.presInm[x.id] != null ? Object.assign({}, l, { presupuesto: l.presInm[x.id] }) : l, desde, hasta, meses), 0); };
+    const preCat = (c) => { const l = this.listas.find((x) => x.cat === c); if (!l) return 0; return sel.reduce((s, x) => s + this.presupuesto(l, desde, hasta, meses, x.id), 0); };
     const casa = this.CASA_LINES.map(([label, cats]) => ({ cat: label, cats, presupuesto: cats.reduce((s, c) => s + preCat(c), 0), real: this.gastoCat(cats, desde, hasta, inm) }));
     const memo = this.EXCL.map((c) => ({ cat: c, presupuesto: preCat(c), real: this.gastoCat(c, desde, hasta, inm) }));
     return { casa, memo, tot: casa.reduce((s, x) => s + x.real, 0), pre: casa.reduce((s, x) => s + x.presupuesto, 0) };

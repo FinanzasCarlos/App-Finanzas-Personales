@@ -410,25 +410,29 @@
   }
 
   const grupoOpts = (sel) => [["Ingreso", "Ingresos"], ["Fijo", "Gastos fijos"], ["Variable", "Gastos variables"]].concat(eng.tieneInmuebles() ? [["Casa", "Gastos casa"]] : []).map(([v, l]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${l}</option>`).join("");
+  function presMeses() { const out = [], y0 = Number(first.slice(0, 4)), y1 = Number(last.slice(0, 4)) + 3; for (let y = y0; y <= y1; y++) for (let m = 1; m <= 12; m++) out.push(`${y}-${String(m).padStart(2, "0")}`); return out; }
   function vPres() {
-    const G = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"], P = ["Mensual", "Anual", "Solo año completo", "Puntual"];
-    let h = "";
+    const G = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"];
+    if (!S.presMes) S.presMes = last;
+    const ym = S.presMes;
+    let h = `<div class="filters"><label>Mes del presupuesto <select data-k="presMes">${presMeses().map((x) => `<option value="${x}" ${x === ym ? "selected" : ""}>${lblYm(x)}</option>`).join("")}</select></label></div><p class="muted" style="margin:0 0 10px">Cada importe es el <b>presupuesto mensual</b> de ese mes. El anual (o el de cualquier periodo) se calcula sumando mes a mes. Al cambiar una cifra te preguntaré si vale solo para el mes o también para los siguientes.</p>`;
     const inms = eng.inmuebles, gl = (g) => (g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Gastos casa");
     const nameCell = (l, i) => `<input class="nm" type="text" data-ln="${i}" value="${esc(l.cat)}" ${l.cat === "Sin categorizar" ? "disabled" : ""}>${["Ingreso", "Fijo", "Variable", "Casa"].includes(l.grupo) ? `<select class="gsel" data-li="${i}" data-lf="grupo" title="Grupo">${grupoOpts(l.grupo)}</select>` : ""}`;
-    const perEx = (l, i) => `<td><select data-li="${i}" data-lf="period"><option value=""></option>${opts(P, l.period)}</select></td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="extra" value="${l.extra == null || l.extra === "" ? "" : String(l.extra).replace(".", ",")}"></td><td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td>`;
+    const del = (i) => `<td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td>`;
+    const fmt = (v) => (v == null ? "" : String(v).replace(".", ","));
+    const exc = (l, k) => ((l.pu && l.pu[k] && l.pu[k][ym] != null) || (l.pm && l.pm[k] && l.pm[k][ym] != null) ? " ex" : "");
     G.forEach((g) => {
       const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
       if (!rows.length) return;
       if (g === "Casa" && inms.length) {
-        const pv = (l, x) => (l.presInm && l.presInm[x.id] != null ? l.presInm[x.id] : l.presupuesto);
-        h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Pon el presupuesto de <b>cada inmueble</b>; el total de la categoría es la suma.</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
-          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = pv(l, x); return `<td class="r"><input class="in" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" value="${v == null ? "" : String(v).replace(".", ",")}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + (pv(l, x) || 0), 0))}</b></td>${perEx(l, i)}</tr>`).join("") + "</tbody></table></div>");
+        h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Presupuesto mensual de <b>cada inmueble</b>; el total de la categoría es la suma.</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
+          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = eng.presMes(l, ym, x.id); return `<td class="r"><input class="in${exc(l, String(x.id))}" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" data-orig="${fmt(v || "")}" value="${fmt(v || "")}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + eng.presMes(l, ym, x.id), 0))}</b></td>${del(i)}</tr>`).join("") + "</tbody></table></div>");
         return;
       }
-      h += card(gl(g), `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto</th><th>Periodo</th><th class="r">Extra</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
-        `<tr><td>${nameCell(l, i)}</td><td class="r"><input class="in" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" value="${l.presupuesto == null ? "" : String(l.presupuesto).replace(".", ",")}"></td>${perEx(l, i)}</tr>`).join("") + "</tbody></table></div>");
+      h += card(gl(g), `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto/mes</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) => { const v = eng.presMes(l, ym, "_");
+        return `<tr><td>${nameCell(l, i)}</td><td class="r"><input class="in${exc(l, "_")}" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" data-orig="${fmt(v || "")}" value="${fmt(v || "")}"></td>${del(i)}</tr>`; }).join("") + "</tbody></table></div>");
     });
-    h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">«Extra» se suma solo cuando el periodo elegido es de 12 meses.</p>`;
+    h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">Las cifras con fondo de color son cambios guardados en ${lblYm(ym)}.</p>`;
     const ng = S.nkGrupo && ["Ingreso", "Fijo", "Variable", "Casa"].includes(S.nkGrupo) && (S.nkGrupo !== "Casa" || eng.tieneInmuebles()) ? S.nkGrupo : "Variable", ex = new Set(window.SEED.listas.map((l) => l.cat.toLowerCase())), sug = (wzCats().find(([g]) => g === ng) || [ng, []])[1];
     h += card("Añadir categoría", `<div class="fgrid"><label class="wide">Grupo<select id="nk_grupo" data-k="nkGrupo">${grupoOpts(ng)}</select></label></div>
       <p class="wzg">Elige entre las habituales</p><div class="chips2">${sug.map((c) => ex.has(c.toLowerCase()) ? `<button class="chipb on" disabled>✓ ${esc(c)}</button>` : `<button class="chipb ${WZ.sel[c] ? "on" : ""}" data-act="wzChip" data-g="${ng}" data-n="${esc(c)}">${esc(c)}</button>`).join("")}</div>
@@ -437,13 +441,38 @@
       <p class="muted">Fijo = gastos que se repiten (seguros, suscripciones…). Variable = el resto.${eng.tieneInmuebles() ? " «Gastos casa» = gastos de tus inmuebles (comunidad, IBI…); su presupuesto se pone por inmueble en la tabla de arriba." : ""} Puedes cambiar el nombre y el grupo de una categoría en la tabla (pulsa «Guardar presupuestos»), o borrarla con ✕ si no tiene movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
     return h;
   }
+  function askAlcance(n, ym) {
+    return new Promise((res) => {
+      const d = document.createElement("div"); d.className = "ovl";
+      d.innerHTML = `<div class="dlg"><h3>Cambiar ${n === 1 ? "el presupuesto" : n + " presupuestos"} de ${new Date(ym + "-15").toLocaleDateString("es-ES", { month: "long", year: "numeric" })}</h3><p>¿Cómo quieres aplicarlo?</p><div class="btns" style="flex-direction:column"><button class="btn" data-r="sig">Este mes y todos los siguientes</button><button class="btn sec" data-r="solo">Solo este mes</button><button class="btn ghost" data-r="no">Cancelar</button></div></div>`;
+      d.addEventListener("click", (ev) => { const r = ev.target.dataset && ev.target.dataset.r; if (r) { d.remove(); res(r); } });
+      document.body.appendChild(d);
+    });
+  }
+  function aplicaPres(l, k, ym, v, alcance) {
+    l.pm = l.pm || {}; l.pu = l.pu || {}; l.pm[k] = l.pm[k] || {}; l.pu[k] = l.pu[k] || {};
+    if (alcance === "sig") { l.pm[k][ym] = v; delete l.pu[k][ym]; Object.keys(l.pm[k]).forEach((m) => { if (m > ym) delete l.pm[k][m]; }); Object.keys(l.pu[k]).forEach((m) => { if (m > ym) delete l.pu[k][m]; }); }
+    else { delete l.pu[k][ym]; const sin = eng.presMes(l, ym, k); if (Math.abs(sin - v) > 0.004) l.pu[k][ym] = v; }
+    if (!Object.keys(l.pm[k]).length) delete l.pm[k]; if (!Object.keys(l.pu[k]).length) delete l.pu[k];
+    if (!Object.keys(l.pm).length) delete l.pm; if (!Object.keys(l.pu).length) delete l.pu;
+  }
   async function savePres() {
-    const S0 = window.SEED, ls = S0.listas.map((l) => Object.assign({}, l));
+    const S0 = window.SEED, ls = S0.listas.map((l) => JSON.parse(JSON.stringify(l))), ym = S.presMes || last, cambios = [];
     document.querySelectorAll("[data-li]").forEach((el) => { const l = ls[Number(el.dataset.li)], f = el.dataset.lf;
-      if (f === "period") l.period = el.value || null; else if (f === "grupo") l.grupo = el.value; else { const raw = el.value.trim(); if (raw === "") l[f] = null; else { const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l[f] = n; } } });
-    const tocadas = new Set();
-    document.querySelectorAll("[data-pc]").forEach((el) => { const i = Number(el.dataset.pc), l = ls[i], id = el.dataset.pid; if (!tocadas.has(i)) { tocadas.add(i); l.presInm = {}; l.presupuesto = null; }
-      const raw = el.value.trim(); if (raw === "") return; const n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); l.presInm[id] = n; });
+      if (f === "grupo") { l.grupo = el.value; return; }
+      const raw = el.value.trim(); if (raw === el.dataset.orig) return; let n = 0; if (raw !== "") { n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); }
+      cambios.push([l, "_", n]); });
+    document.querySelectorAll("[data-pc]").forEach((el) => { const l = ls[Number(el.dataset.pc)], id = el.dataset.pid;
+      const raw = el.value.trim(); if (raw === el.dataset.orig) return; let n = 0; if (raw !== "") { n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); }
+      cambios.push([l, id, n]); });
+    const nuevos = [], conAlcance = [];
+    cambios.forEach(([l, k, n]) => { const sinNada = k === "_" ? l.presupuesto == null : (l.presInm == null || l.presInm[k] == null) && l.presupuesto == null; const tiene = (l.pm && l.pm[k]) || (l.pu && l.pu[k]);
+      if (sinNada && !tiene) nuevos.push([l, k, n]); else conAlcance.push([l, k, n]); });
+    nuevos.forEach(([l, k, n]) => { if (k === "_") l.presupuesto = n; else { l.presInm = l.presInm || {}; l.presInm[k] = n; } }); // primer presupuesto: vale para todos los meses
+    if (conAlcance.length) {
+      const r = await askAlcance(conAlcance.length, ym); if (r === "no") return;
+      conAlcance.forEach(([l, k, n]) => aplicaPres(l, k, ym, n, r));
+    }
     const ren = [];
     document.querySelectorAll("[data-ln]").forEach((el) => { const i = Number(el.dataset.ln), nu = el.value.trim(), old = S0.listas[i].cat; if (!nu) throw new Error("Hay una categoría sin nombre"); if (nu !== old) { ls[i].cat = nu; ren.push([old, nu]); } });
     const nombres = ls.map((l) => l.cat.toLowerCase()); if (new Set(nombres).size !== nombres.length) throw new Error("Hay dos categorías con el mismo nombre");
