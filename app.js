@@ -98,7 +98,7 @@
     opts = opts || {};
     return rows.map((r) => {
       const ok = r.presupuesto ? r.real <= r.presupuesto + 0.005 : r.real <= 0.005, pctv = r.presupuesto ? Math.max(0, Math.min(1.3, r.real / r.presupuesto)) : 0;
-      if (!r.real && !r.presupuesto) return "";
+      if (Math.abs(r.real) < 0.005 && !r.presupuesto) return "";
       const bar = opts.ingreso ? "" : `<div class="bar"><i class="${ok ? "okb" : "kob"}" style="width:${Math.max(0, Math.min(100, pctv * 100)).toFixed(1)}%"></i></div>`;
       return `<tr><td>${esc(r.cat)}${bar}</td><td class="r muted">${r.presupuesto ? eur(r.presupuesto) : "–"}</td><td class="r ${opts.ingreso ? "pos" : ok ? "" : "neg"}">${eur(r.real)}</td></tr>`;
     }).join("");
@@ -109,8 +109,11 @@
     const mesesOp = []; { const y1 = Math.max(Number(last.slice(0, 4)), Number(S.pHasta.slice(0, 4))); for (let y = Number(first.slice(0, 4)); y <= y1; y++) for (let m = 1; m <= 12; m++) mesesOp.push(`${y}-${String(m).padStart(2, "0")}`); }
     const pSel = (k) => `<select data-k="${k}">${mesesOp.map((ym) => `<option value="${ym}" ${S[k] === ym ? "selected" : ""}>${lblYm(ym)}</option>`).join("")}</select>`;
     const desde = S.pDesde + "-01", hasta = eomYm(S.pHasta);
-    let h = `<div class="filters"><label>Desde ${pSel("pDesde")}</label><label>Hasta ${pSel("pHasta")}</label></div>` +
-      `<div class="chips"><button data-chip="mes">Último mes</button></div>`;
+    const unMes = S.pDesde === S.pHasta ? S.pDesde : "";
+    const baseM = S.pHasta;
+    let h = `<div class="pboxes"><div class="pbox"><b>Intervalo</b><div class="filters"><label>Desde ${pSel("pDesde")}</label><label>Hasta ${pSel("pHasta")}</label></div></div>` +
+      `<div class="pbox"><b>Mes concreto</b><div class="mnav"><button class="chipb" data-act="pMesNav" data-d="-1">‹</button><select data-k="pMesUno">${unMes ? "" : `<option value="" selected>— (periodo)</option>`}${mesesOp.map((ym) => `<option value="${ym}" ${ym === unMes ? "selected" : ""}>${lblYm(ym)}</option>`).join("")}</select><button class="chipb" data-act="pMesNav" data-d="1">›</button></div>` +
+      `<div class="chips"><button data-chip="mes">Último mes</button></div></div></div>`;
     if (S.pHasta < S.pDesde) return h + warn("El mes «hasta» es anterior al «desde».");
     const p = eng.periodo(desde, hasta), y = p.pyg, hc = eng.tieneInmuebles();
     h += `<div class="kpis">${kpi("Ingresos", eur0(y.ingresos), "pos", "presup. " + eur0(p.tot.ingresosPre))}${kpi("Gastos", eur0(y.gastos), "neg", "presup. " + eur0(p.tot.fijosPre + p.tot.variablesPre + p.tot.casaPre))}</div>`;
@@ -121,12 +124,14 @@
       tr(["TOTAL GASTOS", `<span class="neg">${eur(y.gastos)}</span>`, y.ingresos ? pct(y.gastos / y.ingresos) : "–"], "tot"),
       tr(["Resultado (ingresos − gastos)", money(y.resultado), pct(y.ahorro)], "tot"),
       ...(hc ? [tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]), tr(["RESULTADO DE CAJA", money(y.resultadoCaja), ""], "big")] : [])]) + (hc ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
-    h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
-    h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
-    h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre));
+    const hay = (rs) => rs.some((r) => Math.abs(r.real) >= 0.005 || r.presupuesto);
+    if (hay(p.ingresos)) h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
+    if (hay(p.fijos)) h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
+    if (hay(p.variables)) h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre));
     if (hc) { const inmP = S.perInm ? Number(S.perInm) : null, cp = eng.casaPeriodo(desde, hasta, inmP);
-      h += card("Gastos de la casa", (eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm("perInm")}</div>` : "") + tBlock("Concepto", cp.casa, cp.tot, cp.pre) +
-      tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], cp.memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)])))); }
+      const memo = cp.memo.filter((m) => Math.abs(m.real) >= 0.005 || m.presupuesto);
+      if (hay(cp.casa) || memo.length) h += card("Gastos de la casa", (eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm("perInm")}</div>` : "") + (hay(cp.casa) ? tBlock("Concepto", cp.casa, cp.tot, cp.pre) : "") +
+      (memo.length ? tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)]))) : "")); }
     h += card("Top 10 categorías de gasto", chart("c_top", (el) => C.hbars(el, { rows: eng.topGasto(desde, hasta, 10).map((x) => ({ cat: x.cat, valor: x.valor, color: x.grupo === "Casa" ? "#1F3A5F" : x.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })) +
       `<div class="legend"><span><i style="background:#2A7F86"></i>Fijo</span><span><i style="background:#D49A00"></i>Variable</span>${hc ? '<span><i style="background:#1F3A5F"></i>Casa</span>' : ""}</div>`);
     return h;
@@ -415,22 +420,26 @@
     const G = ["Ingreso", "Fijo", "Variable", "Casa", "Otro"];
     if (!S.presMes) S.presMes = last;
     const ym = S.presMes;
-    let h = `<div class="filters"><label>Mes del presupuesto <select data-k="presMes">${presMeses().map((x) => `<option value="${x}" ${x === ym ? "selected" : ""}>${lblYm(x)}</option>`).join("")}</select></label></div><p class="muted" style="margin:0 0 10px">Cada importe es el <b>presupuesto mensual</b> de ese mes. El anual (o el de cualquier periodo) se calcula sumando mes a mes. Al cambiar una cifra te preguntaré si vale solo para el mes o también para los siguientes.</p>`;
+    S.presPend = S.presPend || {};
+    const ML = presMeses(), mi = ML.indexOf(ym);
+    let h = `<div class="filters"><label>Mes del presupuesto</label></div><div class="mnav"><button class="chipb" data-act="presMesNav" data-d="-1" ${mi <= 0 ? "disabled" : ""} aria-label="Mes anterior">‹</button><select data-k="presMes">${ML.map((x) => `<option value="${x}" ${x === ym ? "selected" : ""}>${lblYm(x)}</option>`).join("")}</select><button class="chipb" data-act="presMesNav" data-d="1" ${mi >= ML.length - 1 ? "disabled" : ""} aria-label="Mes siguiente">›</button></div><p class="muted" style="margin:0 0 10px">Cada importe es el <b>presupuesto mensual</b> de ese mes. El anual (o el de cualquier periodo) se calcula sumando mes a mes. Al cambiar una cifra te preguntaré si vale solo para el mes o también para los siguientes.</p>`;
     const inms = eng.inmuebles, gl = (g) => (g === "Otro" ? "Otras" : g === "Ingreso" ? "Ingresos" : g === "Fijo" ? "Gastos fijos" : g === "Variable" ? "Gastos variables" : "Gastos casa");
     const nameCell = (l, i) => `<input class="nm" type="text" data-ln="${i}" value="${esc(l.cat)}" ${l.cat === "Sin categorizar" ? "disabled" : ""}>${["Ingreso", "Fijo", "Variable", "Casa"].includes(l.grupo) ? `<select class="gsel" data-li="${i}" data-lf="grupo" title="Grupo">${grupoOpts(l.grupo)}</select>` : ""}`;
     const del = (i) => `<td><button class="x" data-act="delCat" data-i="${i}" title="Borrar categoría">✕</button></td>`;
     const fmt = (v) => (v == null ? "" : String(v).replace(".", ","));
+    const pv = (i, k, v) => { const p = S.presPend[i + "|" + k]; return p != null ? p : fmt(v || ""); };
+    const barra = (i, l) => { const pend = Object.keys(S.presPend).some((x) => x.split("|")[0] === String(i)); return pend ? barHtml(i, l) : ""; };
     const exc = (l, k) => ((l.pu && l.pu[k] && l.pu[k][ym] != null) || (l.pm && l.pm[k] && l.pm[k][ym] != null) ? " ex" : "");
     G.forEach((g) => {
       const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
       if (!rows.length) return;
       if (g === "Casa" && inms.length) {
         h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Presupuesto mensual de <b>cada inmueble</b>; el total de la categoría es la suma.</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
-          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = eng.presMes(l, ym, x.id); return `<td class="r"><input class="in${exc(l, String(x.id))}" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" data-orig="${fmt(v || "")}" value="${fmt(v || "")}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + eng.presMes(l, ym, x.id), 0))}</b></td>${del(i)}</tr>`).join("") + "</tbody></table></div>");
+          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = eng.presMes(l, ym, x.id); return `<td class="r"><input class="in${exc(l, String(x.id))}" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" data-pk="${i}|${x.id}" data-orig="${fmt(v || "")}" value="${pv(i, x.id, v)}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + eng.presMes(l, ym, x.id), 0))}</b></td>${del(i)}</tr>` + barra(i, l)).join("") + "</tbody></table></div>");
         return;
       }
       h += card(gl(g), `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto/mes</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) => { const v = eng.presMes(l, ym, "_");
-        return `<tr><td>${nameCell(l, i)}</td><td class="r"><input class="in${exc(l, "_")}" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" data-orig="${fmt(v || "")}" value="${fmt(v || "")}"></td>${del(i)}</tr>`; }).join("") + "</tbody></table></div>");
+        return `<tr><td>${nameCell(l, i)}</td><td class="r"><input class="in${exc(l, "_")}" type="text" inputmode="decimal" data-li="${i}" data-lf="presupuesto" data-pk="${i}|_" data-orig="${fmt(v || "")}" value="${pv(i, "_", v)}"></td>${del(i)}</tr>` + barra(i, l); }).join("") + "</tbody></table></div>");
     });
     h += `<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="savePres">Guardar presupuestos</button></div><p class="muted">Las cifras con fondo de color son cambios guardados en ${lblYm(ym)}.</p>`;
     const ng = S.nkGrupo && ["Ingreso", "Fijo", "Variable", "Casa"].includes(S.nkGrupo) && (S.nkGrupo !== "Casa" || eng.tieneInmuebles()) ? S.nkGrupo : "Variable", ex = new Set(window.SEED.listas.map((l) => l.cat.toLowerCase())), sug = (wzCats().find(([g]) => g === ng) || [ng, []])[1];
@@ -441,28 +450,48 @@
       <p class="muted">Fijo = gastos que se repiten (seguros, suscripciones…). Variable = el resto.${eng.tieneInmuebles() ? " «Gastos casa» = gastos de tus inmuebles (comunidad, IBI…); su presupuesto se pone por inmueble en la tabla de arriba." : ""} Puedes cambiar el nombre y el grupo de una categoría en la tabla (pulsa «Guardar presupuestos»), o borrarla con ✕ si no tiene movimientos.</p><div class="btns"><button class="btn sec" data-act="addCat">Añadir categoría</button></div>`);
     return h;
   }
+  function barHtml(i, l) {
+    const nuevo = l.presupuesto == null && !(l.pm || l.pu || l.pa) && !(l.presInm && Object.keys(l.presInm).length);
+    const bt = (r, t) => `<button class="btn sm" data-act="presRow" data-i="${i}" data-r="${r}">${t}</button> `;
+    return `<tr class="pbar" data-pi="${i}"><td colspan="20">${nuevo ? `<span>Es el primer presupuesto: valdrá para todos los meses.</span> ` + bt("sig", "Guardar") : `<span>Aplicar a:</span> ` + bt("solo", "Solo este mes") + bt("sig", "Este mes y siguientes") + bt("ant", "Este mes y anteriores") + bt("anual", "Este mes de cada año")}<button class="btn sm ghost" data-act="presRow" data-i="${i}" data-r="no">Cancelar</button></td></tr>`;
+  }
   function askAlcance(n, ym) {
     return new Promise((res) => {
       const d = document.createElement("div"); d.className = "ovl";
-      d.innerHTML = `<div class="dlg"><h3>Cambiar ${n === 1 ? "el presupuesto" : n + " presupuestos"} de ${new Date(ym + "-15").toLocaleDateString("es-ES", { month: "long", year: "numeric" })}</h3><p>¿Cómo quieres aplicarlo?</p><div class="btns" style="flex-direction:column"><button class="btn" data-r="sig">Este mes y todos los siguientes</button><button class="btn sec" data-r="solo">Solo este mes</button><button class="btn ghost" data-r="no">Cancelar</button></div></div>`;
+      d.innerHTML = `<div class="dlg"><h3>Cambiar ${n === 1 ? "el presupuesto" : n + " presupuestos"} de ${new Date(ym + "-15").toLocaleDateString("es-ES", { month: "long", year: "numeric" })}</h3><p>¿Cómo quieres aplicarlo?</p><div class="btns" style="flex-direction:column"><button class="btn" data-r="sig">Este mes y todos los siguientes</button><button class="btn sec" data-r="solo">Solo este mes</button><button class="btn sec" data-r="ant">Este mes y todos los anteriores</button><button class="btn sec" data-r="anual">Este mes de todos los años siguientes</button><button class="btn ghost" data-r="no">Cancelar</button></div></div>`;
       d.addEventListener("click", (ev) => { const r = ev.target.dataset && ev.target.dataset.r; if (r) { d.remove(); res(r); } });
       document.body.appendChild(d);
     });
   }
   function aplicaPres(l, k, ym, v, alcance) {
-    l.pm = l.pm || {}; l.pu = l.pu || {}; l.pm[k] = l.pm[k] || {}; l.pu[k] = l.pu[k] || {};
-    if (alcance === "sig") { l.pm[k][ym] = v; delete l.pu[k][ym]; Object.keys(l.pm[k]).forEach((m) => { if (m > ym) delete l.pm[k][m]; }); Object.keys(l.pu[k]).forEach((m) => { if (m > ym) delete l.pu[k][m]; }); }
-    else { delete l.pu[k][ym]; const sin = eng.presMes(l, ym, k); if (Math.abs(sin - v) > 0.004) l.pu[k][ym] = v; }
-    if (!Object.keys(l.pm[k]).length) delete l.pm[k]; if (!Object.keys(l.pu[k]).length) delete l.pu[k];
-    if (!Object.keys(l.pm).length) delete l.pm; if (!Object.keys(l.pu).length) delete l.pu;
+    l.pm = l.pm || {}; l.pu = l.pu || {}; l.pa = l.pa || {}; l.pm[k] = l.pm[k] || {}; l.pu[k] = l.pu[k] || {}; l.pa[k] = l.pa[k] || {};
+    const MM = ym.slice(5), cierra = (o) => Object.keys(o).forEach((m) => { if (o === l.pa[k]) return; });
+    if (alcance === "sig") {
+      l.pm[k][ym] = v; delete l.pu[k][ym];
+      Object.keys(l.pm[k]).forEach((m) => { if (m > ym) delete l.pm[k][m]; }); Object.keys(l.pu[k]).forEach((m) => { if (m > ym) delete l.pu[k][m]; });
+      Object.keys(l.pa[k]).forEach((m) => { if (l.pa[k][m].d >= ym || m === MM) delete l.pa[k][m]; });
+    } else if (alcance === "ant") {
+      const nx = addMonths(ym, 1), oldNext = eng.presMes(l, nx, k);
+      Object.keys(l.pm[k]).forEach((m) => { if (m <= ym) delete l.pm[k][m]; }); Object.keys(l.pu[k]).forEach((m) => { if (m <= ym) delete l.pu[k][m]; });
+      Object.keys(l.pa[k]).forEach((m) => { if (l.pa[k][m].d <= ym) l.pa[k][m].d = nx; });
+      if (k === "_") l.presupuesto = v; else { l.presInm = l.presInm || {}; l.presInm[k] = v; }
+      if (Math.abs(eng.presMes(l, nx, k) - oldNext) > 0.004) l.pm[k][nx] = oldNext;
+    } else if (alcance === "anual") {
+      delete l.pu[k][ym]; Object.keys(l.pu[k]).forEach((m) => { if (m > ym && m.slice(5) === MM) delete l.pu[k][m]; });
+      l.pa[k][MM] = { d: ym, v };
+    } else { delete l.pu[k][ym]; const sin = eng.presMes(l, ym, k); if (Math.abs(sin - v) > 0.004) l.pu[k][ym] = v; }
+    ["pm", "pu", "pa"].forEach((t) => { if (!Object.keys(l[t][k]).length) delete l[t][k]; if (!Object.keys(l[t]).length) delete l[t]; });
   }
-  async function savePres() {
-    const S0 = window.SEED, ls = S0.listas.map((l) => JSON.parse(JSON.stringify(l))), ym = S.presMes || last, cambios = [];
+  async function savePres(opts) {
+    opts = opts || {};
+    const S0 = window.SEED, ls = S0.listas.map((l) => JSON.parse(JSON.stringify(l))), ym = S.presMes || last, cambios = [], solo = opts.els ? new Set(opts.els) : null;
     document.querySelectorAll("[data-li]").forEach((el) => { const l = ls[Number(el.dataset.li)], f = el.dataset.lf;
-      if (f === "grupo") { l.grupo = el.value; return; }
+      if (f === "grupo") { if (!solo) l.grupo = el.value; return; }
+      if (solo && !solo.has(el)) return;
       const raw = el.value.trim(); if (raw === el.dataset.orig) return; let n = 0; if (raw !== "") { n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); }
       cambios.push([l, "_", n]); });
     document.querySelectorAll("[data-pc]").forEach((el) => { const l = ls[Number(el.dataset.pc)], id = el.dataset.pid;
+      if (solo && !solo.has(el)) return;
       const raw = el.value.trim(); if (raw === el.dataset.orig) return; let n = 0; if (raw !== "") { n = num(raw); if (n == null) throw new Error("Importe no válido en " + l.cat); }
       cambios.push([l, id, n]); });
     const nuevos = [], conAlcance = [];
@@ -470,9 +499,11 @@
       if (sinNada && !tiene) nuevos.push([l, k, n]); else conAlcance.push([l, k, n]); });
     nuevos.forEach(([l, k, n]) => { if (k === "_") l.presupuesto = n; else { l.presInm = l.presInm || {}; l.presInm[k] = n; } }); // primer presupuesto: vale para todos los meses
     if (conAlcance.length) {
-      const r = await askAlcance(conAlcance.length, ym); if (r === "no") return;
+      const r = opts.alcance || await askAlcance(conAlcance.length, ym); if (r === "no") return;
       conAlcance.forEach(([l, k, n]) => aplicaPres(l, k, ym, n, r));
     }
+    if (solo) { solo.forEach((el) => delete S.presPend[el.dataset.pk]); await Store().saveKV("listas", ls); S0.listas = ls; await refreshAll(); return; }
+    S.presPend = {};
     const ren = [];
     document.querySelectorAll("[data-ln]").forEach((el) => { const i = Number(el.dataset.ln), nu = el.value.trim(), old = S0.listas[i].cat; if (!nu) throw new Error("Hay una categoría sin nombre"); if (nu !== old) { ls[i].cat = nu; ren.push([old, nu]); } });
     const nombres = ls.map((l) => l.cat.toLowerCase()); if (new Set(nombres).size !== nombres.length) throw new Error("Hay dos categorías con el mismo nombre");
@@ -938,7 +969,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
   function vInputs() {
     const sub = S.sub.inputs || "mov";
     return seg("sub.inputs", [["mov", "Movimientos"], ["cuentas", "Cuentas"], ["pres", "Presupuestos"], ["inv", "Inversiones"], ["inm", "Inmuebles"], ["pend", "Pendientes"], ["otros", "Otros"], ["guia", "Guía"]], sub) +
-      (sub === "mov" ? vMovimientos() : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : sub === "inm" ? vInm() : sub === "pend" ? vPend() : sub === "guia" ? vGuia() : vOtros());
+      (sub === "mov" ? (S.addMode ? `<div class="btns"><button class="btn sec" data-act="addClose">← Volver a movimientos</button></div>` + vAnadir() : `<div class="btns"><button class="btn" data-act="addOpen">＋ Añadir (voz o texto)</button></div>` + vMovimientos()) : sub === "cuentas" ? vCuentas() : sub === "pres" ? vPres() : sub === "inv" ? vInvInputs() : sub === "inm" ? vInm() : sub === "pend" ? vPend() : sub === "guia" ? vGuia() : vOtros());
   }
 
   /* ================= AÑADIR ================= */
@@ -977,13 +1008,14 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (r) {
       h += '<div id="resultados"></div>';
       if (r.avisos.length) h += `<section class="card warn2"><h3>Avisos</h3><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></section>`;
-      const apD = derivaAport(r.filas); nf = r.filas.length; nv = apD.length + r.invValor.length;
+      const apD = derivaAport(r.filas); nf = r.filas.length; nv = apD.length + r.invValor.length + (r.inmValor || []).length;
+      if ((r.inmValor || []).length) h += `<section class="card"><h3>Valor de inmuebles</h3><ul>${r.inmValor.map((a) => `<li>${esc(a.nombre)} · ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en Inputs → Inmuebles (valor por mes). No son ingreso ni gasto.</p></section>`;
       if (apD.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3><ul>${apD.map((a) => `<li>Aportación ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.importe)}</b></li>`).join("")}${r.invValor.map((a) => `<li>Valor ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en «Inv datos» además de en Datos. El valor de fin de mes lo dictas tú.</p></section>`;
       h += r.filas.map(fichaRow).join("");
     }
     h += card("Grabar audio", `<p class="muted">Usa el micrófono del teclado del iPhone para dictar. ${window.FinLLM && window.FinLLM.getKey() && window.FinLLM.iaOn() ? "La IA (✦) interpreta la frase con tu histórico." : "Puedes activar la IA gratuita en Inputs → Otros."}</p>`);
     h += `<div class="dictbar"><textarea id="a_txt" rows="2" placeholder="Dicta o escribe: ${esc(E.ej.charAt(0).toLowerCase() + E.ej.slice(1))}">${esc(A.texto)}</textarea>
-      <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "inversión" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
+      <div class="btns"><button class="btn" data-act="aInterp">Interpretar${iaLbl()}</button><button class="btn sec" data-act="aManual">+ Fila</button>${r && (nf || nv) ? `<button class="btn ok" data-act="aSave">Guardar ${nf ? nf + " fila" + (nf > 1 ? "s" : "") : ""}${nv ? (nf ? " + " : "") + "valores" : ""}</button><button class="btn sec" data-act="aClear">Descartar</button>` : ""}</div></div>`;
     return h;
   }
   function iaLbl() { const L = window.FinLLM; return L && L.getKey() && L.iaOn() ? " ✦ IA" : ""; }
@@ -1010,21 +1042,28 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     const apN = derivaAport(r.filas);
     if (apN.length) { const ap = S0.invAport.map((a) => Object.assign({}, a)); apN.forEach((n) => { const e = ap.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.importe = Math.round((e.importe + n.importe) * 100) / 100; else ap.push(Object.assign({}, n)); }); await Store().saveKV("invAport", ap); S0.invAport = ap; }
     if (r.invValor.length) { const vl = S0.invValor.map((a) => Object.assign({}, a)); r.invValor.forEach((n) => { const e = vl.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.valor = n.valor; else vl.push(Object.assign({}, n)); }); await Store().saveKV("invValor", vl); S0.invValor = vl; }
-    A.res = null; A.texto = ""; await refreshAll();
+    if ((r.inmValor || []).length) { const l = S0.inmuebles.map((x) => Object.assign({}, x, { valores: (x.valores || []).map((p) => Object.assign({}, p)) })), hoy = today.slice(0, 7);
+      r.inmValor.forEach((n) => { const x = l.find((q) => q.id === n.id); if (!x) return; if (!x.valores.length && x.valorMercado && n.mes < hoy) x.valores.push({ mes: hoy, valor: x.valorMercado }); const e = x.valores.find((p) => p.mes === n.mes); if (e) e.valor = n.valor; else x.valores.push({ mes: n.mes, valor: n.valor }); x.valores.sort((p, q) => (p.mes < q.mes ? -1 : 1)); x.valorMercado = x.valores[x.valores.length - 1].valor; });
+      await Store().saveKV("inmuebles", l); S0.inmuebles = l; }
+    A.res = null; A.texto = ""; S.addMode = false; await refreshAll();
   }
 
   /* ================= render ================= */
-  const TABS_ALL = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs], ["anadir", "Añadir", "＋", vAnadir]];
+  const TABS_ALL = [["saldo", "Saldo", "◎", vSaldo], ["gastos", "Gastos", "▥", vGastos], ["inv", "Inversión", "↗", vInv], ["inputs", "Inputs", "⚙", vInputs]];
   const tabsVis = () => TABS_ALL.filter((t) => t[0] !== "inv" || eng.tieneInversiones() || eng.tieneInmuebles());
   function render() {
     if (LOCAL && !onboardDone()) { jobs.length = 0; document.body.classList.add("wiz"); $("#view").innerHTML = `<h1>Configura tu app</h1>` + vWizard(); $("#tabs").innerHTML = ""; window.scrollTo(0, 0); return; }
     document.body.classList.remove("wiz");
+    if (S.tab === "anadir") { S.tab = "inputs"; S.sub = S.sub || {}; S.sub.inputs = "mov"; S.addMode = true; }
     const TABS = tabsVis(), t = TABS.find((x) => x[0] === S.tab) || TABS[0]; jobs.length = 0;
     const sc = window.scrollY; if (!S.sub) S.sub = {};
     $("#view").innerHTML = `<h1>${t[1] === "Gastos" ? "Ingresos y gastos" : t[1] === "Inv" ? "Inversiones" : t[1]}</h1>` + t[3]();
+    (() => { const v = $("#view"), ch = [...v.children].slice(1), sel = ".seg,.filters,.mnav,.chips,.pboxes";
+      const run = []; for (const c of ch.slice(0, 4)) { if (c.matches(sel)) run.push(c); else if (run.length && c.matches("p.muted") && run.length < 3) run.push(c); else if (run.length) break; }
+      if (run.length) { const w = document.createElement("div"); w.className = "stky"; run[0].before(w); run.forEach((c) => w.appendChild(c)); } })();
     $("#tabs").innerHTML = TABS.map((x) => `<button data-tab="${x[0]}" class="${x[0] === S.tab ? "on" : ""}"><span>${x[2]}</span>${x[1]}</button>`).join("");
     jobs.forEach((j) => { try { j(); } catch (e) { console.error(e); } });
-    document.body.classList.toggle("anadir", S.tab === "anadir");
+    document.body.classList.toggle("anadir", S.tab === "inputs" && (S.sub.inputs || "mov") === "mov" && !!S.addMode);
     document.querySelectorAll(".seg button.on").forEach((x) => { try { x.parentNode.scrollLeft = Math.max(0, x.offsetLeft - 20); } catch (e) { /* */ } });
     window.scrollTo(0, sc); save();
   }
@@ -1053,6 +1092,12 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "cancelMov") { ES.editId = null; render(); }
     else if (a === "saveMov") guard(saveMov, "Guardado"); else if (a === "delMov") guard(() => delMov(), "Borrado"); else if (a === "delMovRow") guard(() => delMov(Number(b.dataset.id)), "Borrado");
     else if (a === "saveCuentas") guard(saveCuentas, "Cuentas guardadas"); else if (a === "saveFianza") guard(saveFianza, "Guardado"); else if (a === "addCuenta") guard(addCuenta, "Cuenta añadida");
+    else if (a === "addOpen") { S.addMode = true; render(); window.scrollTo(0, 0); }
+    else if (a === "addClose") { S.addMode = false; A.res = null; render(); }
+    else if (a === "pMesNav") { const base = S.pDesde === S.pHasta ? S.pHasta : S.pHasta; S.pDesde = S.pHasta = addMonths(base, Number(b.dataset.d)); render(); }
+    else if (a === "presMesNav") { const L = presMeses(), n = L.indexOf(S.presMes || last) + Number(b.dataset.d); if (n >= 0 && n < L.length) { S.presMes = L[n]; S.presPend = {}; render(); } }
+    else if (a === "presRow") { const i = b.dataset.i, els = [...document.querySelectorAll(`[data-li="${i}"][data-lf="presupuesto"],[data-pc="${i}"]`)].filter((x) => x.value.trim() !== x.dataset.orig);
+      if (b.dataset.r === "no") { els.forEach((x) => delete S.presPend[x.dataset.pk]); render(); } else guard(() => savePres({ els, alcance: b.dataset.r }), "Presupuesto guardado"); }
     else if (a === "savePres") guard(savePres, "Presupuestos guardados"); else if (a === "addCat") guard(addCat, "Categoría añadida");
     else if (a === "saveIv") guard(saveIv, "Mes guardado"); else if (a === "saveMeta") guard(saveMeta, "Guardado"); else if (a === "addInv") guard(addInv, "Inversión añadida");
     else if (a === "peSave") guard(peSave, "Guardado");
@@ -1099,6 +1144,15 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
   document.addEventListener("input", (e) => { if (e.target.id === "a_txt") A.texto = e.target.value; });
   document.addEventListener("change", (e) => {
     const el = e.target;
+    if (el.dataset && el.dataset.pk) { // presupuesto editado: guardar pendiente y mostrar la barra de la fila
+      S.presPend = S.presPend || {}; const raw = el.value.trim();
+      if (raw === el.dataset.orig) delete S.presPend[el.dataset.pk]; else S.presPend[el.dataset.pk] = el.value;
+      const tr0 = el.closest("tr"), i = el.dataset.pk.split("|")[0], hay = [...tr0.querySelectorAll("input[data-pk]")].some((x) => x.value.trim() !== x.dataset.orig);
+      const ya = tr0.nextElementSibling && tr0.nextElementSibling.classList.contains("pbar") ? tr0.nextElementSibling : null;
+      if (!hay) { if (ya) ya.remove(); }
+      else if (!ya) { tr0.insertAdjacentHTML("afterend", barHtml(i, window.SEED.listas[Number(i)])); }
+      return;
+    }
     if (el.id === "csv_file" && el.files && el.files[0]) {
       const fr = new FileReader();
       fr.onload = () => guard(async () => { let t; try { t = new TextDecoder("utf-8", { fatal: true }).decode(fr.result); } catch (x) { t = new TextDecoder("windows-1252").decode(fr.result); } IMP.ok = ""; IMP.r = csvAnalizar(t); render(); });
@@ -1125,6 +1179,8 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (el.id === "iv_mes") { ES.invMes = el.value; render(); return; }
     const k = e.target.dataset && e.target.dataset.k; if (!k) return;
     if (k === "saldoMes") S.saldoHoy = false;
+    if (k === "pMesUno") { const v0 = e.target.value; if (!v0) return render(); S.pMesUno = v0; S.pDesde = S.pHasta = v0; return render(); }
+    if (k === "presMes") S.presPend = {};
     if (k === "invMes") S.invHoy = false;
     const v = e.target.value; S[k] = /^\d+$/.test(v) && k !== "igYear" && k !== "anioYear" && k !== "casaYear" ? Number(v) : v;
     if (["igYear", "anioYear"].includes(k)) S[k] = Number(v);

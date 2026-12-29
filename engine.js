@@ -228,7 +228,10 @@
   P.presMes = function (l, ym, k) {
     k = k == null ? "_" : String(k);
     const pu = l.pu && l.pu[k]; if (pu && pu[ym] != null) return pu[ym];
-    const pm = l.pm && l.pm[k]; if (pm) { let best = null; for (const m in pm) if (m <= ym && (best == null || m > best)) best = m; if (best != null) return pm[best]; }
+    let bd = null, bv = null;
+    const pm = l.pm && l.pm[k]; if (pm) { for (const m in pm) if (m <= ym && (bd == null || m > bd)) { bd = m; bv = pm[m]; } }
+    const pa = l.pa && l.pa[k] && l.pa[k][ym.slice(5)]; if (pa && pa.d <= ym && (bd == null || pa.d >= bd)) return pa.v;
+    if (bd != null) return bv;
     return this.presBase(l, k);
   };
   P.presBase = function (l, k) { k = k == null ? "_" : String(k); const b = k === "_" ? l.presupuesto : (l.presInm && l.presInm[k] != null ? l.presInm[k] : l.presupuesto); return b == null ? 0 : b; };

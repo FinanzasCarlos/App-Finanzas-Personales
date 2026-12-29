@@ -9,10 +9,10 @@
   const P = () => root.FinParser, norm = (s) => P().norm(s);
   const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
   const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
-  const numEs = (v) => { if (typeof v === "number") return v; let t = String(v == null ? "" : v).trim().replace(/\s/g, "").replace("€", ""); if (!t) return NaN; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); return Number(t); };
+  const numEs = (v) => { if (typeof v === "number") return v; let t = String(v == null ? "" : v).trim().replace(/\s/g, "").replace("€", ""); if (!t) return NaN; if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); return Number(t); };
 
   const SYSTEM0 = `Eres el asistente de un libro de finanzas personales (España, euros). Conviertes una frase dictada en movimientos. Responde SOLO con un objeto JSON válido, sin texto fuera del JSON, con esta forma:
-{"movimientos":[{"fecha":"YYYY-MM-DD","cuenta":"","tipo":"Gasto|Ingreso|Reembolso|Traspaso","categoria":"","concepto":"","importe":0,"mesCobee":"YYYY-MM o vacío","inmueble":"","traspaso":"t1 o vacío","inversion":"","vinculado":"","revisar":false,"nota":""}],"valores":[{"inversion":"","mes":"YYYY-MM","valor":0}],"dudas":[]}
+{"movimientos":[{"fecha":"YYYY-MM-DD","cuenta":"","tipo":"Gasto|Ingreso|Reembolso|Traspaso","categoria":"","concepto":"","importe":0,"mesCobee":"YYYY-MM o vacío","inmueble":"","traspaso":"t1 o vacío","inversion":"","vinculado":"","revisar":false,"nota":""}],"valores":[{"inversion":"","mes":"YYYY-MM","valor":0}],"valoresInmueble":[{"inmueble":"","mes":"YYYY-MM","valor":0}],"dudas":[]}
 REGLAS
 1. Signo del importe: Gasto negativo; Ingreso positivo; Reembolso positivo; Traspaso = DOS movimientos con el mismo "traspaso" (ej. "t1"): uno negativo en la cuenta de origen y otro positivo en la de destino, misma fecha y mismo concepto, categoria vacía.
 2. "cuenta" y "categoria" deben ser EXACTAMENTE un valor de las listas dadas. "Imagin" significa "Imagin 1" salvo que diga "ahorro". Si el usuario no dice la cuenta, elige la más probable según los ejemplos y pon revisar=true.
@@ -23,7 +23,8 @@ REGLAS
 7. Comida pagada con otra cuenta que la empresa devolverá como dieta: una fila tipo Ingreso, categoria "Otros ingresos", importe NEGATIVO, en esa cuenta.
 8. Reembolso: alguien devuelve parte o todo de un gasto: tipo Reembolso, importe positivo, misma categoría que ese gasto. Mira la lista "Gastos candidatos" (id | fecha | cuenta | categoría | concepto | importe | ya devuelto): si el motivo/concepto del reembolso se parece al de uno de ellos y su fecha es cercana (normalmente de los días o semanas previos), pon su id en "vinculado" SIN que el usuario lo diga; si ninguno encaja claramente, déjalo vacío. Prefiere el más reciente y el que aún no esté devuelto del todo. Si en la misma frase se cuenta el gasto y su reembolso, crea las dos filas y en el reembolso pon "vinculado":"fila:N" (N = posición del gasto en la lista, empezando en 1).
 9. Traspaso a/desde una cuenta de tipo Inversión (aportación o retirada): dos filas como en la regla 1; en la fila de la cuenta de inversión rellena "inversion" con el nombre EXACTO de la lista de inversiones si se deduce de la frase, o "" si no.
-10. El valor de una inversión a fin de mes ("el MSCI World vale 2.100,50") va en "valores" (inversion exacta de la lista, mes YYYY-MM, valor), NO en movimientos.
+10. El valor de una inversión a fin de mes ("el MSCI World vale 2.100,50") va en "valores" (inversion exacta de la lista, mes YYYY-MM, valor), NO en movimientos. Si dice "el valor de mi cuenta de Trade Republic a final de diciembre es 12.000", es el valor de esa inversión/cuenta: va en "valores" con el mes indicado (año actual si no lo dice; "final de diciembre" = ese mes). Si la cuenta tiene varias inversiones y no queda claro cuál, pon la mejor y añade una duda.
+10b. El valor de un inmueble/casa ("el valor de la casa a final de diciembre es 110.000") va en "valoresInmueble" (inmueble = nombre exacto de la lista, o vacío si solo hay uno; mes YYYY-MM; valor), NUNCA en movimientos. Los valores de inversiones e inmuebles jamás son ingreso ni gasto.
 11. No inventes datos. Si algo es dudoso: revisar=true, "nota" corta, y añádelo a "dudas" en una frase.
 11b. AÑOS Y MESES: un año (2025, 2026, 2027…) o un mes NUNCA son el importe. El importe es la cantidad en euros del gasto. Si el usuario dice el "mes Cobee" (p. ej. "mes Cobee marzo", "Cobee de febrero 2026"), "mesCobee" = ese mes en YYYY-MM (año del movimiento salvo que diga otro) y NO la fecha del movimiento; la fecha del movimiento es solo la de la compra.
 12b. Si la categoría es de casa y hay varios inmuebles (lista "Inmuebles"), rellena "inmueble" con el nombre EXACTO del inmueble mencionado; si no se menciona, vacío.
@@ -139,7 +140,7 @@ Frase dictada: «${texto}»`;
   }
 
   function convertir(json, ctx, texto, mesForzado) {
-    const avisos = [], filas = [], invValor = [];
+    const avisos = [], filas = [], invValor = [], inmValor = [];
     const cuentasN = ctx.cuentas.map((c) => c.cuenta), cats = ctx.listas.map((l) => l.cat), invN = ctx.invMeta.map((m) => m.nombre);
     const tipoCta = (n) => (ctx.cuentas.find((c) => c.cuenta === n) || {}).tipo;
     const mov = Array.isArray(json.movimientos) ? json.movimientos : [];
@@ -171,14 +172,29 @@ Frase dictada: «${texto}»`;
     filas.forEach((f) => { if (f.vincLocal != null && (f.vincLocal < 0 || f.vincLocal >= filas.length)) f.vincLocal = null; });
     // avisos de traspaso a inversión sin inversión elegida
     filas.forEach((f) => { if (f.tipo === "Traspaso" && tipoCta(f.cuenta) === "Inversión") { if (f.inv === "") avisos.push(`El traspaso toca ${f.cuenta}: elige a qué inversión corresponde (o «No es aportación»).`); else if (f.inv) avisos.push(`Traspaso con ${f.cuenta}: se contará como ${f.importe > 0 ? "aportación a" : "retirada de"} ${f.inv}.`); } });
+    const buscaInv = (q) => {
+      let r = matchLista(q, invN); if (r) return r;
+      const n = norm(String(q || "")).replace(/\s+/g, ""); if (!n) return null;
+      const c = ctx.invMeta.filter((x) => { const a = norm(x.nombre).replace(/\s+/g, ""), b = norm(x.cuenta || "").replace(/\s+/g, ""); return a.includes(n) || n.includes(a) || (b && (b.includes(n) || n.includes(b))); });
+      const act = c.filter((x) => x.estado !== "Cerrada"); const u = act.length ? act : c;
+      if (u.length === 1) return u[0].nombre;
+      if (u.length > 1) { avisos.push(`«${q}» tiene varias inversiones (${u.map((x) => x.nombre).join(", ")}); no se ha guardado el valor. Dilo con el nombre de la inversión, p. ej. «el valor de ${u[0].nombre} a final de mes es…».`); return "__amb"; }
+      return null;
+    };
     (Array.isArray(json.valores) ? json.valores : []).forEach((v) => {
-      const inv = matchLista(v.inversion, invN), val = numEs(v.valor), mes = /^\d{4}-\d{2}$/.test(v.mes || "") ? v.mes : ctx.hoy.slice(0, 7);
-      if (!inv || !isFinite(val)) avisos.push(`Valor de inversión no entendido: «${v.inversion || ""}».`); else invValor.push({ inv, mes, valor: r2(val) });
+      const inv = buscaInv(v.inversion), val = numEs(v.valor), mes = /^\d{4}-\d{2}$/.test(v.mes || "") ? v.mes : ctx.hoy.slice(0, 7);
+      if (inv === "__amb") return; if (!inv || !isFinite(val)) avisos.push(`Valor de inversión no entendido: «${v.inversion || ""}».`); else invValor.push({ inv, mes, valor: r2(val) });
+    });
+    (Array.isArray(json.valoresInmueble) ? json.valoresInmueble : []).forEach((v) => {
+      const lst = ctx.inmuebles || [], q = norm(String(v.inmueble || ""));
+      const x = lst.find((i) => norm(i.nombre) === q) || lst.find((i) => q && (norm(i.nombre).includes(q) || q.includes(norm(i.nombre)))) || (lst.length === 1 ? lst[0] : null);
+      const val = numEs(v.valor), mes = /^\d{4}-\d{2}$/.test(v.mes || "") ? v.mes : ctx.hoy.slice(0, 7);
+      if (!x || !isFinite(val) || val < 0) avisos.push(`Valor de inmueble no entendido: «${v.inmueble || ""}».`); else inmValor.push({ id: x.id, nombre: x.nombre, mes, valor: r2(val) });
     });
     (Array.isArray(json.dudas) ? json.dudas : []).slice(0, 4).forEach((d) => avisos.push("IA: " + d));
     filas.forEach((f) => { if (f.cuenta === "(ajuste)") return; const d = ctx.datos.find((r) => r.fecha === f.fecha && r.cuenta === f.cuenta && Math.abs(r.importe - f.importe) < 0.005); if (d) { f._dup = d.id; avisos.push(`Posible duplicado: ${f.fecha} ${f.cuenta} ${f.importe.toFixed(2).replace(".", ",")} € ya existe (#${d.id} «${d.concepto}»).`); } });
-    if (!filas.length && !invValor.length) avisos.push("La IA no ha encontrado ningún movimiento en la frase.");
-    return { filas, avisos, invAport: [], invValor, ia: true };
+    if (!filas.length && !invValor.length && !inmValor.length) avisos.push("La IA no ha encontrado ningún movimiento en la frase.");
+    return { filas, avisos, invAport: [], invValor, inmValor, ia: true };
   }
 
   async function interpretar(texto, ctx) {
