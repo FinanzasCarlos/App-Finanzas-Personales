@@ -30,7 +30,7 @@
   const cls = (v) => (v > 0.004 ? "pos" : v < -0.004 ? "neg" : "");
   const money = (v, c) => `<span class="${c === false ? "" : cls(v)}">${eur(v)}</span>`;
   const mSel = (k, val) => `<select data-k="${k}">${MESES.map((m, i) => `<option value="${i + 1}" ${val === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>`;
-  const ySel = (k, val, todo) => `<select data-k="${k}">${todo ? `<option value="Todo" ${val === "Todo" ? "selected" : ""}>Todo</option>` : ""}${years.map((y) => `<option ${String(val) === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+  const ySel = (k, val, todo, fut) => `<select data-k="${k}">${todo ? `<option value="Todo" ${val === "Todo" ? "selected" : ""}>Todo</option>` : ""}${(fut && !years.includes(Number(today.slice(0, 4)) + 1) && !years.includes(String(Number(today.slice(0, 4)) + 1)) ? years.concat([Number(today.slice(0, 4)) + 1]) : years).map((y) => `<option ${String(val) === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>`;
   const mInput = (k, val) => `<input type="month" data-k="${k}" value="${val}" min="${first}" max="${Number(today.slice(0, 4)) + 1}-12">`;
   const seg = (k, opts, val) => `<div class="seg">${opts.map(([v, l]) => `<button data-seg="${k}" data-v="${v}" class="${val === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
   const card = (title, body, extra) => `<section class="card"><h3>${title}${extra || ""}</h3>${body}</section>`;
@@ -245,9 +245,9 @@
     return `<label>Inmueble<select data-k="${k}"><option value="">Todos</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${String(S[k]) === String(x.id) ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>`;
   }
   function vCasa() {
-    const inm = S.casaInm ? Number(S.casaInm) : null, [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh, inm);
-    const refC = S.casaYear === "Todo" ? today : hh, futuro = refC > today && eng.inmueblesSel(inm).some((x) => x.hipoteca && x.hipoteca.cuotas.some((q) => q.cuota != null && q.fecha > today && q.fecha <= refC)), prev = futuro ? " (previsto)" : "";
-    let h = (futuro ? warn("Esta fecha todavía no ha llegado. El capital pendiente y lo «pagado de la casa» son <b>previstos</b> según el cuadro de cuotas: aún no se han pagado.") : "") + `<div class="filters">${filtroInm()}<label>Año ${ySel("casaYear", S.casaYear, true)}</label>${S.casaYear !== "Todo" ? `<label>Desde ${mSel("casaDesde", S.casaDesde)}</label><label>Hasta ${mSel("casaHasta", S.casaHasta)}</label>` : ""}</div>`;
+    const inm = S.casaInm ? Number(S.casaInm) : null, [d, hh, ym0, ym1] = casaRango(), c = eng.casa(d, hh, S.casaYear === "Todo" ? today : hh, inm, S.casaYear === "Todo" ? null : today.slice(0, 7));
+    const refC = S.casaYear === "Todo" ? today : hh, futuro = refC > today && eng.inmueblesSel(inm).some((x) => x.hipoteca && x.hipoteca.cuotas.some((q) => q.cuota != null && q.fecha > today && q.fecha <= refC)), prev = futuro ? " (previsto)" : "", futP = S.casaYear !== "Todo" && ym1 > today.slice(0, 7);
+    let h = (futP ? `<p class="muted">Los meses que aún no han llegado se calculan con el <b>presupuesto</b> (la hipoteca, con su cuadro de cuotas). En el gráfico salen en gris.</p>` : "") + (futuro ? warn("Esta fecha todavía no ha llegado. El capital pendiente y lo «pagado de la casa» son <b>previstos</b> según el cuadro de cuotas: aún no se han pagado.") : "") + `<div class="filters">${filtroInm()}<label>Año ${ySel("casaYear", S.casaYear, true, true)}</label>${S.casaYear !== "Todo" ? `<label>Desde ${mSel("casaDesde", S.casaDesde)}</label><label>Hasta ${mSel("casaHasta", S.casaHasta)}</label>` : ""}</div>`;
     h += `<div class="kpis">${kpi("Capital pendiente" + prev, eur0(c.capital))}${kpi("Pagado de la casa" + prev, eur0(c.pagado), "", pct(c.pctPagado) + " del precio" + (futuro ? " · previsto" : ""))}${kpi("Resultado del periodo", eur0(c.resultado), cls(c.resultado))}${kpi("Rentabilidad s/ inversión inicial", pct(c.rentab), cls(c.rentab))}</div>`;
     const money1 = (v) => eur(v);
     h += card("Resultado del periodo", tbl(["", "Importe"], [
@@ -262,7 +262,7 @@
     h += card("Posición de la vivienda", tbl(["Concepto", "Importe"], [tr(["Precio de compra", eur(c.precio)]), tr(["Capital pendiente hipoteca" + prev, eur(c.capital)]), tr(["Pagado del precio" + prev, eur(c.pagado)]), tr(["Valor de mercado actual", eur(c.valor)]), tr(["Equity (valor − capital)", money(c.equity)], "tot")]));
     h += card("Precio: pagado vs pendiente", chart("c_prec", (el) => C.donut(el, { rows: [{ etiqueta: "Pagado", valor: Math.max(0, c.pagado), color: "#2A7F86" }, { etiqueta: "Pendiente", valor: Math.max(0, c.capital), color: "#D6DEE6" }], center1: pct(c.pctPagado), center2: "pagado" })));
     const compra = eng.inmueblesSel(inm).map((x) => x.compra).sort()[0].slice(0, 7);
-    h += card("Ingresos y gastos por mes", chart("c_cm", (el) => { const a = ym0 < compra ? compra : ym0, s = eng.serieCasa(a, ym1 > last ? last : ym1, inm); C.bars(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Ingresos", color: "#2E7D32", data: s.map((r) => r.ingresos) }, { name: "Gastos + financiación", color: "#C62828", data: s.map((r) => r.gastos) }] }); }) +
+    h += card("Ingresos y gastos por mes", chart("c_cm", (el) => { const a = ym0 < compra ? compra : ym0, s = eng.serieCasa(a, S.casaYear === "Todo" ? (ym1 > last ? last : ym1) : ym1, inm, today.slice(0, 7)); C.bars(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Ingresos", color: "#2E7D32", colors: s.map((r) => (r.pre ? "#B0B7C0" : null)), data: s.map((r) => r.ingresos) }, { name: "Gastos + financiación", color: "#C62828", colors: s.map((r) => (r.pre ? "#7E8794" : null)), data: s.map((r) => r.gastos) }] }); }) +
       `<p class="muted">Desde la compra (${lblYm(compra)}). Todo en positivo para comparar.</p>`);
     return h;
   }

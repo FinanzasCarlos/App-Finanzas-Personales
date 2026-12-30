@@ -80,7 +80,7 @@
       o.series.forEach((s, j) => {
         const v = s.data[i] || 0; let x = cx - (k * bw) / 2 + (o.stack ? 0 : j * bw), y0, y1;
         if (o.stack) { if (v >= 0) { y0 = Y(pos + v); y1 = Y(pos); pos += v; } else { y0 = Y(neg); y1 = Y(neg + v); neg += v; } } else { y0 = Y(Math.max(v, 0)); y1 = Y(Math.min(v, 0)); }
-        svg += `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="2" fill="${s.color}"/>`;
+        svg += `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="2" fill="${(s.colors && s.colors[i]) || s.color}"/>`;
       });
       if (i % Math.ceil(n / Math.max(2, Math.floor((W - padL) / 40))) === 0) svg += `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="ax">${esc(l)}</text>`;
     });

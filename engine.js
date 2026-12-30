@@ -382,10 +382,19 @@
   };
 
   /* ---------- casa ---------- */
-  P.casa = function (desde, hasta, ref, inm) { // ref: fecha para capital pendiente/valor; inm: id de inmueble (vacío = todos)
+  /* presupuesto de un mes para una lista de categorías de la casa (por inmueble si la categoría es de «Casa») */
+  P.presCasaMes = function (cats, ym, inm) {
+    const h = eomYm(ym); let s = 0;
+    [].concat(cats).forEach((c) => { const l = this.listas.find((x) => x.cat === c); if (!l) return;
+      if (l.grupo === "Casa") this.inmueblesSel(inm).filter((x) => h >= x.compra).forEach((x) => { s += this.presMes(l, ym, x.id); }); else s += this.presMes(l, ym, "_"); });
+    return Math.round(s * 100) / 100;
+  };
+  P.casa = function (desde, hasta, ref, inm, hoyYm) { // ref: fecha para capital pendiente/valor; inm: id de inmueble (vacío = todos); hoyYm: mes actual → los meses posteriores usan presupuesto
     ref = ref || hasta;
-    const g = (c) => this.gastoCat(c, desde, hasta, inm);
-    const ingresos = this.ingresoCats(this.ALQ, desde, hasta, inm);
+    const futMs = hoyYm && hasta < "9999" ? monthsBetween(desde.slice(0, 7) > addMonths(hoyYm, 1) ? desde.slice(0, 7) : addMonths(hoyYm, 1), hasta.slice(0, 7)) : [];
+    const pf = (c) => futMs.reduce((s, ym) => s + this.presCasaMes(c, ym, inm), 0);
+    const g = (c) => this.gastoCat(c, desde, hasta, inm) + pf(c);
+    const ingresos = this.ingresoCats(this.ALQ, desde, hasta, inm) + pf(this.ALQ);
     const oper = this.OPER.map((c) => ({ cat: c, valor: g(c) }));
     const operT = oper.reduce((s, x) => s + x.valor, 0);
     const fin = this.INTERESES.concat(this.AMORT).map((c) => ({ cat: c, valor: g(c) }));
@@ -405,9 +414,10 @@
       entradaPagada: this.ENTRADA.length ? ini[0].valor : 0, amortAcum: this.gastoCat(this.AMORT, "0000-01-01", hasta, inm),
     };
   };
-  P.serieCasa = function (desdeYm, hastaYm, inm) {
+  P.serieCasa = function (desdeYm, hastaYm, inm, hoyYm) {
     return monthsBetween(desdeYm, hastaYm).map((ym) => {
       const d = ym + "-01", h = eomYm(ym);
+      if (hoyYm && ym > hoyYm) return { ym, ingresos: this.presCasaMes(this.ALQ, ym, inm), gastos: this.presCasaMes(this.OPER.concat(this.INTERESES, this.AMORT), ym, inm), pre: true };
       const ing = this.ingresoCats(this.ALQ, d, h, inm);
       const gas = this.gastoCat(this.OPER.concat(this.INTERESES, this.AMORT), d, h, inm);
       return { ym, ingresos: ing, gastos: gas };
