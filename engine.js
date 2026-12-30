@@ -225,8 +225,18 @@
   /* ---------- presupuestos ---------- */
   /* Presupuesto mensual de una categoría en un mes (k = "_" total de la categoría, o id de inmueble).
      Prioridad: excepción de ese mes (pu) > último cambio «desde este mes» (pm) anterior o igual > importe base. */
+  /* Intereses y amortización de la hipoteca: el presupuesto de cada mes sale del cuadro de cuotas del inmueble
+     (salvo que haya una excepción «solo este mes»). Si cambia el cuadro, cambia el presupuesto. */
+  P.presHip = function (l, ym, k) {
+    if (k === "_" || (l.cat !== "Casa - Intereses" && l.cat !== "Casa - Amortización")) return null;
+    const x = (this.inmuebles || []).find((q) => String(q.id) === k); if (!x || !x.hipoteca || !x.hipoteca.cuotas) return null;
+    if (l.pu && l.pu[k] && l.pu[k][ym] != null) return null;
+    const c = x.hipoteca.cuotas.find((q) => q.fecha && q.fecha.slice(0, 7) === ym);
+    return c ? Math.round(((l.cat === "Casa - Intereses" ? c.interes : c.amort) || 0) * 100) / 100 : 0;
+  };
   P.presMes = function (l, ym, k) {
     k = k == null ? "_" : String(k);
+    const ph = this.presHip(l, ym, k); if (ph != null) return ph;
     const pu = l.pu && l.pu[k]; if (pu && pu[ym] != null) return pu[ym];
     let bd = null, bv = null;
     const pm = l.pm && l.pm[k]; if (pm) { for (const m in pm) if (m <= ym && (bd == null || m > bd)) { bd = m; bv = pm[m]; } }

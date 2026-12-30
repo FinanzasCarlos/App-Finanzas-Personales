@@ -118,12 +118,19 @@
     const p = eng.periodo(desde, hasta), y = p.pyg, hc = eng.tieneInmuebles();
     h += `<div class="kpis">${kpi("Ingresos", eur0(y.ingresos), "pos", "presup. " + eur0(p.tot.ingresosPre))}${kpi("Gastos", eur0(y.gastos), "neg", "presup. " + eur0(p.tot.fijosPre + p.tot.variablesPre + p.tot.casaPre))}</div>`;
     h += `<section class="card result ${y.resultado >= 0 ? "gain" : "loss"}"><span>RESULTADO DEL PERIODO</span><b>${eur(y.resultado)}</b><small>% de ahorro: ${pct(y.ahorro)}</small></section>`;
-    h += card("Cuenta de resultados", tbl(["", "Importe", "% ingresos"], [
-      tr(["Ingresos", `<span class="pos">${eur(y.ingresos)}</span>`, ""]),
-      ...[["− Gastos fijos", y.fijos], ["− Gastos variables", y.variables]].concat(hc ? [["− Gastos casa", y.casa]] : [], [["− Otras categorías", y.otras]]).map(([l, v]) => tr([l, `<span class="neg">${eur(-v)}</span>`, y.ingresos ? pct(v / y.ingresos) : "–"])),
-      tr(["TOTAL GASTOS", `<span class="neg">${eur(y.gastos)}</span>`, y.ingresos ? pct(y.gastos / y.ingresos) : "–"], "tot"),
-      tr(["Resultado (ingresos − gastos)", money(y.resultado), pct(y.ahorro)], "tot"),
-      ...(hc ? [tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]), tr(["RESULTADO DE CAJA", money(y.resultadoCaja), ""], "big")] : [])]) + (hc ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
+    {
+      const fut = S.pHasta > today.slice(0, 7), nz = (v) => Math.abs(v || 0) >= 0.005, ing = y.ingresos;
+      const casaYa = hc && eng.inmuebles.some((x) => x.compra <= hasta), casaAct = hc && (nz(y.entradaAmort) || nz(y.casa));
+      const pc = (v) => (ing ? pct(v / ing) : "–"), fila = (l, v) => tr([l, `<span class="neg">${eur(nz(v) ? -v : 0)}</span>`, pc(v)]);
+      const gl = [["− Gastos fijos", y.fijos, true], ["− Gastos variables", y.variables, true], ["− Gastos casa", y.casa, casaYa], ["− Otras categorías (sin categorizar)", y.otras, false]]
+        .filter(([, v, fv]) => nz(v) || (fut && fv));
+      const caja = y.resultadoCaja != null ? y.resultadoCaja : y.resultado;
+      const rows = [tr(["Ingresos", `<b class="pos">${eur(ing)}</b>`, ""]), ...gl.map(([l, v]) => fila(l, v)),
+        tr(["TOTAL GASTOS", `<b class="neg">${eur(nz(y.gastos) ? -y.gastos : 0)}</b>`, pc(y.gastos)], "tot")];
+      if (casaAct) rows.push(tr(["Resultado (ingresos − gastos)", `<b class="${cls(y.resultado)}">${eur(y.resultado)}</b>`, pct(y.ahorro)], "tot"), tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]));
+      rows.push(tr(["RESULTADO DE CAJA", `<b class="${cls(caja)}">${eur(caja)}</b>`, casaAct ? "" : pct(y.ahorro)], "big"));
+      h += card("Cuenta de resultados", tbl(["", "Importe", "% ingresos"], rows) + (casaAct ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
+    }
     const hay = (rs) => rs.some((r) => Math.abs(r.real) >= 0.005 || r.presupuesto);
     if (hay(p.ingresos)) h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
     if (hay(p.fijos)) h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
@@ -434,8 +441,8 @@
       const rows = window.SEED.listas.map((l, i) => [l, i]).filter(([l]) => l.grupo === g);
       if (!rows.length) return;
       if (g === "Casa" && inms.length) {
-        h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Presupuesto mensual de <b>cada inmueble</b>; el total de la categoría es la suma.</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
-          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = eng.presMes(l, ym, x.id); return `<td class="r"><input class="in${exc(l, String(x.id))}" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" data-pk="${i}|${x.id}" data-orig="${fmt(v || "")}" value="${pv(i, x.id, v)}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + eng.presMes(l, ym, x.id), 0))}</b></td>${del(i)}</tr>` + barra(i, l)).join("") + "</tbody></table></div>");
+        h += card(gl(g), `<p class="muted" style="margin:0 0 8px">Presupuesto mensual de <b>cada inmueble</b>; el total de la categoría es la suma.${inms.some((x) => x.hipoteca) ? " Intereses y amortización de la hipoteca son automáticos: salen del cuadro de cuotas." : ""}</p><div class="tw"><table><thead><tr><th>Categoría</th>${inms.map((x) => `<th class="r">${esc(x.nombre)}</th>`).join("")}<th class="r">Total</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) =>
+          `<tr><td>${nameCell(l, i)}</td>${inms.map((x) => { const v = eng.presMes(l, ym, x.id); if (x.hipoteca && eng.presHip(l, ym, String(x.id)) != null) return `<td class="r"><span class="auto" title="Automático: sale del cuadro de la hipoteca">${fmt(v || 0) || "0"} <small>auto</small></span></td>`; return `<td class="r"><input class="in${exc(l, String(x.id))}" type="text" inputmode="decimal" data-pc="${i}" data-pid="${x.id}" data-pk="${i}|${x.id}" data-orig="${fmt(v || "")}" value="${pv(i, x.id, v)}"></td>`; }).join("")}<td class="r"><b>${eur(inms.reduce((t, x) => t + eng.presMes(l, ym, x.id), 0))}</b></td>${del(i)}</tr>` + barra(i, l)).join("") + "</tbody></table></div>");
         return;
       }
       h += card(gl(g), `<div class="tw"><table><thead><tr><th>Categoría</th><th class="r">Presupuesto/mes</th><th></th></tr></thead><tbody>` + rows.map(([l, i]) => { const v = eng.presMes(l, ym, "_");
