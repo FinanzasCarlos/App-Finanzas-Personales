@@ -320,6 +320,17 @@
       .filter((x) => x.valor > 0).sort((a, b) => b.valor - a.valor).slice(0, n || 10);
   };
   // serie mensual de ingresos o gastos, filtrando por "todos" | grupo | categoría
+  /* Presupuesto de un mes, con la misma estructura que serieFlujo (para meses futuros) */
+  P.presFlujo = function (tipo, filtro, ym) {
+    const d = ym + "-01", h = eomYm(ym), todos = !filtro || filtro === "Todos", r2_ = (v) => Math.round(v * 100) / 100;
+    const sumG = (g) => this.listas.filter((l) => l.grupo === g && (todos || filtro === g || filtro === l.cat)).reduce((s, l) => s + this.presMes(l, ym, "_"), 0);
+    if (tipo === "ingresos") return r2_(sumG("Ingreso"));
+    let v = sumG("Fijo") + sumG("Variable");
+    const cp = this.casaPeriodo(d, h, null, 1);
+    if (todos || filtro === "Casa") v += cp.pre;
+    else { const l = this.listas.find((x) => x.cat === filtro); if (l && l.grupo === "Casa") v += this.inmuebles.filter((x) => h >= x.compra).reduce((s, x) => s + this.presMes(l, ym, x.id), 0); }
+    return r2_(v);
+  };
   P.serieFlujo = function (tipo, filtro, desdeYm, hastaYm) {
     const meses = monthsBetween(desdeYm, hastaYm);
     let acc = 0;

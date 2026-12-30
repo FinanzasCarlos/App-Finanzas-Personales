@@ -31,7 +31,7 @@
   const money = (v, c) => `<span class="${c === false ? "" : cls(v)}">${eur(v)}</span>`;
   const mSel = (k, val) => `<select data-k="${k}">${MESES.map((m, i) => `<option value="${i + 1}" ${val === i + 1 ? "selected" : ""}>${m}</option>`).join("")}</select>`;
   const ySel = (k, val, todo) => `<select data-k="${k}">${todo ? `<option value="Todo" ${val === "Todo" ? "selected" : ""}>Todo</option>` : ""}${years.map((y) => `<option ${String(val) === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>`;
-  const mInput = (k, val) => `<input type="month" data-k="${k}" value="${val}" min="${first}" max="2030-12">`;
+  const mInput = (k, val) => `<input type="month" data-k="${k}" value="${val}" min="${first}" max="${Number(today.slice(0, 4)) + 1}-12">`;
   const seg = (k, opts, val) => `<div class="seg">${opts.map(([v, l]) => `<button data-seg="${k}" data-v="${v}" class="${val === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
   const card = (title, body, extra) => `<section class="card"><h3>${title}${extra || ""}</h3>${body}</section>`;
   const kpi = (label, val, c, sub) => `<div class="kpi"><span>${label}</span><b class="${c || ""}">${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
@@ -99,27 +99,34 @@
     return rows.map((r) => {
       const ok = r.presupuesto ? r.real <= r.presupuesto + 0.005 : r.real <= 0.005, pctv = r.presupuesto ? Math.max(0, Math.min(1.3, r.real / r.presupuesto)) : 0;
       if (Math.abs(r.real) < 0.005 && !r.presupuesto) return "";
-      const bar = opts.ingreso ? "" : `<div class="bar"><i class="${ok ? "okb" : "kob"}" style="width:${Math.max(0, Math.min(100, pctv * 100)).toFixed(1)}%"></i></div>`;
-      return `<tr><td>${esc(r.cat)}${bar}</td><td class="r muted">${r.presupuesto ? eur(r.presupuesto) : "–"}</td><td class="r ${opts.ingreso ? "pos" : ok ? "" : "neg"}">${eur(r.real)}</td></tr>`;
+      const bar = opts.ingreso ? "" : opts.fut ? (r.presupuesto ? `<div class="bar"><i class="futb" style="width:100%"></i></div>` : "") : `<div class="bar"><i class="${ok ? "okb" : "kob"}" style="width:${Math.max(0, Math.min(100, pctv * 100)).toFixed(1)}%"></i></div>`;
+      return `<tr><td>${esc(r.cat)}${bar}</td><td class="r ${opts.fut ? "" : "muted"}">${r.presupuesto ? eur(r.presupuesto) : "–"}</td><td class="r ${opts.ingreso ? "pos" : ok ? "" : "neg"}">${opts.fut ? "–" : eur(r.real)}</td></tr>`;
     }).join("");
   }
   const tBlock = (title, rows, tot, preTot, opts) => `<div class="tw"><table><thead><tr><th>${title}</th><th class="r">Presup.</th><th class="r">${opts && opts.ingreso ? "Ingresado" : "Gastado"}</th></tr></thead><tbody>${lineasTabla(rows, opts)}<tr class="tot"><td>Total</td><td class="r">${eur(preTot)}</td><td class="r">${eur(tot)}</td></tr></tbody></table></div>`;
 
   function vPeriodo() {
-    const mesesOp = []; { const y1 = Math.max(Number(last.slice(0, 4)), Number(S.pHasta.slice(0, 4))); for (let y = Number(first.slice(0, 4)); y <= y1; y++) for (let m = 1; m <= 12; m++) mesesOp.push(`${y}-${String(m).padStart(2, "0")}`); }
+    const todayYm = today.slice(0, 7), yMax = Number(todayYm.slice(0, 4)) + 1, y0 = Number(first.slice(0, 4));
+    const mesesOp = []; for (let y = y0; y <= Math.max(yMax, Number(S.pHasta.slice(0, 4))); y++) for (let m = 1; m <= 12; m++) mesesOp.push(`${y}-${String(m).padStart(2, "0")}`);
+    const anios = mesesOp.filter((m) => m.endsWith("-01")).map((m) => m.slice(0, 4));
+    if (!S.pModo) S.pModo = "mes";
+    if (S.pModo === "anio" && !(S.pDesde.slice(5) === "01" && S.pHasta.slice(5) === "12" && S.pDesde.slice(0, 4) === S.pHasta.slice(0, 4))) { S.pDesde = S.pHasta.slice(0, 4) + "-01"; S.pHasta = S.pHasta.slice(0, 4) + "-12"; }
     const pSel = (k) => `<select data-k="${k}">${mesesOp.map((ym) => `<option value="${ym}" ${S[k] === ym ? "selected" : ""}>${lblYm(ym)}</option>`).join("")}</select>`;
     const desde = S.pDesde + "-01", hasta = eomYm(S.pHasta);
-    const unMes = S.pDesde === S.pHasta ? S.pDesde : "";
-    const baseM = S.pHasta;
-    let h = `<div class="pboxes"><div class="pbox"><b>Intervalo</b><div class="filters"><label>Desde ${pSel("pDesde")}</label><label>Hasta ${pSel("pHasta")}</label></div></div>` +
+    const unMes = S.pModo === "mes" && S.pDesde === S.pHasta ? S.pDesde : "";
+    let h = `<div class="pboxes"><div class="pbox"><b>Intervalo</b>${seg("pModo", [["mes", "Mensual"], ["anio", "Anual"]], S.pModo)}` +
+      (S.pModo === "anio" ? `<div class="filters"><label>Año <select data-k="pAnio">${anios.map((y) => `<option ${y === S.pDesde.slice(0, 4) ? "selected" : ""}>${y}</option>`).join("")}</select></label></div>` : `<div class="filters"><label>Desde ${pSel("pDesde")}</label><label>Hasta ${pSel("pHasta")}</label></div>`) + `</div>` +
       `<div class="pbox"><b>Mes concreto</b><div class="mnav"><button class="chipb" data-act="pMesNav" data-d="-1">‹</button><select data-k="pMesUno">${unMes ? "" : `<option value="" selected>— (periodo)</option>`}${mesesOp.map((ym) => `<option value="${ym}" ${ym === unMes ? "selected" : ""}>${lblYm(ym)}</option>`).join("")}</select><button class="chipb" data-act="pMesNav" data-d="1">›</button></div>` +
       `<div class="chips"><button data-chip="mes">Último mes</button></div></div></div>`;
     if (S.pHasta < S.pDesde) return h + warn("El mes «hasta» es anterior al «desde».");
-    const p = eng.periodo(desde, hasta), y = p.pyg, hc = eng.tieneInmuebles();
+    const p = eng.periodo(desde, hasta), hc = eng.tieneInmuebles(), futT = S.pDesde > todayYm;
+    let y = p.pyg;
+    if (futT) { const pre = (a2) => a2.reduce((s, x) => s + (x.presupuesto || 0), 0), ing = p.tot.ingresosPre, fj = p.tot.fijosPre, vr = p.tot.variablesPre, cs = p.tot.casaPre, ea = pre(p.memo), g = fj + vr + cs, res = ing - g;
+      y = { ingresos: ing, fijos: fj, variables: vr, casa: cs, otras: 0, gastos: g, resultado: res, ahorro: ing ? res / ing : 0, entradaAmort: ea, resultadoCaja: res - ea }; }
     h += `<div class="kpis">${kpi("Ingresos", eur0(y.ingresos), "pos", "presup. " + eur0(p.tot.ingresosPre))}${kpi("Gastos", eur0(y.gastos), "neg", "presup. " + eur0(p.tot.fijosPre + p.tot.variablesPre + p.tot.casaPre))}</div>`;
-    h += `<section class="card result ${y.resultado >= 0 ? "gain" : "loss"}"><span>RESULTADO DEL PERIODO</span><b>${eur(y.resultado)}</b><small>% de ahorro: ${pct(y.ahorro)}</small></section>`;
+    h += `<section class="card result ${y.resultado >= 0 ? "gain" : "loss"}"><span>${futT ? "RESULTADO PREVISTO (PRESUPUESTO)" : "RESULTADO DEL PERIODO"}</span><b>${eur(y.resultado)}</b><small>% de ahorro: ${pct(y.ahorro)}</small></section>`;
     {
-      const fut = S.pHasta > today.slice(0, 7), nz = (v) => Math.abs(v || 0) >= 0.005, ing = y.ingresos;
+      const fut = S.pHasta > todayYm, nz = (v) => Math.abs(v || 0) >= 0.005, ing = y.ingresos;
       const casaYa = hc && eng.inmuebles.some((x) => x.compra <= hasta), casaAct = hc && (nz(y.entradaAmort) || nz(y.casa));
       const pc = (v) => (ing ? pct(v / ing) : "–"), fila = (l, v) => tr([l, `<span class="neg">${eur(nz(v) ? -v : 0)}</span>`, pc(v)]);
       const gl = [["− Gastos fijos", y.fijos, true], ["− Gastos variables", y.variables, true], ["− Gastos casa", y.casa, casaYa], ["− Otras categorías (sin categorizar)", y.otras, false]]
@@ -129,17 +136,17 @@
         tr(["TOTAL GASTOS", `<b class="neg">${eur(nz(y.gastos) ? -y.gastos : 0)}</b>`, pc(y.gastos)], "tot")];
       if (casaAct) rows.push(tr(["Resultado (ingresos − gastos)", `<b class="${cls(y.resultado)}">${eur(y.resultado)}</b>`, pct(y.ahorro)], "tot"), tr(["− Entrada + amortización casa (inversión)", `<span class="neg">${eur(-y.entradaAmort)}</span>`, ""]));
       rows.push(tr(["RESULTADO DE CAJA", `<b class="${cls(caja)}">${eur(caja)}</b>`, casaAct ? "" : pct(y.ahorro)], "big"));
-      h += card("Cuenta de resultados", tbl(["", "Importe", "% ingresos"], rows) + (casaAct ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
+      h += card(futT ? "Cuenta de resultados (presupuesto)" : "Cuenta de resultados", tbl(["", "Importe", "% ingresos"], rows) + (casaAct ? `<p class="muted">La entrada y la amortización de la casa son inversión: no cuentan como gasto.</p>` : ""));
     }
     const hay = (rs) => rs.some((r) => Math.abs(r.real) >= 0.005 || r.presupuesto);
     if (hay(p.ingresos)) h += card("Ingresos", tBlock("Categoría", p.ingresos, p.tot.ingresos, p.tot.ingresosPre, { ingreso: true }));
-    if (hay(p.fijos)) h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre));
-    if (hay(p.variables)) h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre));
+    if (hay(p.fijos)) h += card("Gastos fijos", tBlock("Categoría", p.fijos, p.tot.fijos, p.tot.fijosPre, { fut: futT }));
+    if (hay(p.variables)) h += card("Gastos variables", tBlock("Categoría", p.variables, p.tot.variables, p.tot.variablesPre, { fut: futT }));
     if (hc) { const inmP = S.perInm ? Number(S.perInm) : null, cp = eng.casaPeriodo(desde, hasta, inmP);
       const memo = cp.memo.filter((m) => Math.abs(m.real) >= 0.005 || m.presupuesto);
-      if (hay(cp.casa) || memo.length) h += card("Gastos de la casa", (eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm("perInm")}</div>` : "") + (hay(cp.casa) ? tBlock("Concepto", cp.casa, cp.tot, cp.pre) : "") +
+      if (hay(cp.casa) || memo.length) h += card("Gastos de la casa", (eng.inmuebles.length > 1 ? `<div class="filters">${filtroInm("perInm")}</div>` : "") + (hay(cp.casa) ? tBlock("Concepto", cp.casa, cp.tot, cp.pre, { fut: futT }) : "") +
       (memo.length ? tbl(["Inversión en vivienda (no es gasto)", "Presup.", "Pagado"], memo.map((m) => tr([m.cat.replace("Casa - ", ""), m.presupuesto ? eur(m.presupuesto) : "–", eur(m.real)]))) : "")); }
-    h += card("Top 10 categorías de gasto", chart("c_top", (el) => C.hbars(el, { rows: eng.topGasto(desde, hasta, 10).map((x) => ({ cat: x.cat, valor: x.valor, color: x.grupo === "Casa" ? "#1F3A5F" : x.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })) +
+    if (!futT) h += card("Top 10 categorías de gasto", chart("c_top", (el) => C.hbars(el, { rows: eng.topGasto(desde, hasta, 10).map((x) => ({ cat: x.cat, valor: x.valor, color: x.grupo === "Casa" ? "#1F3A5F" : x.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })) +
       `<div class="legend"><span><i style="background:#2A7F86"></i>Fijo</span><span><i style="background:#D49A00"></i>Variable</span>${hc ? '<span><i style="background:#1F3A5F"></i>Casa</span>' : ""}</div>`);
     return h;
   }
@@ -161,11 +168,24 @@
     const ing = eng.listas.filter((l) => l.grupo === "Ingreso").map((l) => l.cat);
     const gas = eng.categoriasGasto().map((l) => l.cat);
     const opt = (list, val, k) => `<select data-k="${k}">${list.map((x) => `<option ${x === val ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-    let h = `<div class="filters"><label>Desde ${mInput("evDesde", S.evDesde)}</label><label>Hasta ${mInput("evHasta", S.evHasta)}</label></div>`;
-    const sI = eng.serieFlujo("ingresos", S.evIng, S.evDesde, S.evHasta), sG = eng.serieFlujo("gastos", S.evGas, S.evDesde, S.evHasta), x = sI.map((r) => lblYm(r.ym));
-    h += card("Ingresos", `<div class="filters"><label>Ver ${opt(["Todos"].concat(ing), S.evIng, "evIng")}</label></div>` + chart("c_ei", (el) => C.bars(el, { x, series: [{ name: S.evIng, color: "#2E7D32", data: sI.map((r) => r.valor) }] })) + `<p class="muted">Total: <b>${eur(sI.reduce((a, r) => a + r.valor, 0))}</b></p>`);
-    h += card("Gastos", `<div class="filters"><label>Ver ${opt(["Todos", "Fijo", "Variable", "Casa"].concat(gas), S.evGas, "evGas")}</label></div>` + chart("c_eg", (el) => C.bars(el, { x, series: [{ name: S.evGas, color: "#C62828", data: sG.map((r) => r.valor) }] })) + `<p class="muted">Total: <b>${eur(sG.reduce((a, r) => a + r.valor, 0))}</b></p>`);
-    h += card("Ingreso y gasto acumulados (según los filtros de arriba)", chart("c_ac", (el) => C.line(el, { x, series: [{ name: "Ingresos acumulados", color: "#2E7D32", data: sI.map((r) => r.acum) }, { name: "Gastos acumulados", color: "#C62828", data: sG.map((r) => r.acum) }] })));
+    const todayYm = today.slice(0, 7), yMax = Number(todayYm.slice(0, 4)) + 1, y0 = Number(first.slice(0, 4));
+    if (!S.evModo) S.evModo = "mes";
+    if (S.evModo === "anio") { if (S.evDesde.slice(5) !== "01") S.evDesde = S.evDesde.slice(0, 4) + "-01"; if (S.evHasta.slice(5) !== "12") S.evHasta = S.evHasta.slice(0, 4) + "-12"; }
+    if (S.evHasta > yMax + "-12") S.evHasta = yMax + "-12";
+    const anios = []; for (let y = y0; y <= yMax; y++) anios.push(String(y));
+    const ySel = (k, v) => `<select data-k="${k}">${anios.map((y) => `<option ${y === v ? "selected" : ""}>${y}</option>`).join("")}</select>`;
+    let h = seg("evModo", [["mes", "Mensual"], ["anio", "Anual"]], S.evModo) + (S.evModo === "anio" ? `<div class="filters"><label>Desde ${ySel("evAnioD", S.evDesde.slice(0, 4))}</label><label>Hasta ${ySel("evAnioH", S.evHasta.slice(0, 4))}</label></div>` : `<div class="filters"><label>Desde ${mInput("evDesde", S.evDesde)}</label><label>Hasta ${mInput("evHasta", S.evHasta)}</label></div>`);
+    // serie mensual: real hasta el mes actual y presupuesto (gris) después
+    const mk = (tipo, filtro) => eng.serieFlujo(tipo, filtro, S.evDesde, S.evHasta).map((r) => r.ym > todayYm ? { ym: r.ym, real: 0, pre: eng.presFlujo(tipo, filtro, r.ym) } : { ym: r.ym, real: r.valor, pre: 0 });
+    const agr = (rows) => { if (S.evModo !== "anio") return rows; const m = {}; rows.forEach((r) => { const y = r.ym.slice(0, 4); m[y] = m[y] || { ym: y, real: 0, pre: 0 }; m[y].real += r.real; m[y].pre += r.pre; }); return Object.values(m); };
+    const sI = agr(mk("ingresos", S.evIng)), sG = agr(mk("gastos", S.evGas)), x = sI.map((r) => (S.evModo === "anio" ? r.ym : lblYm(r.ym)));
+    const acum = (rows) => { let a = 0; return rows.map((r) => (a += r.real + r.pre)); };
+    const hayP = (rows) => rows.some((r) => r.pre);
+    const tot = (rows) => `<p class="muted">Total: <b>${eur(rows.reduce((a, r) => a + r.real + r.pre, 0))}</b>${hayP(rows) ? ` · de ellos presupuesto (futuro): <b>${eur(rows.reduce((a, r) => a + r.pre, 0))}</b>` : ""}</p>`;
+    const ser = (rows, nombre, color) => [{ name: nombre, color, data: rows.map((r) => r.real) }].concat(hayP(rows) ? [{ name: "Presupuesto (futuro)", color: "#B0B7C0", data: rows.map((r) => r.pre) }] : []);
+    h += card("Ingresos", `<div class="filters"><label>Ver ${opt(["Todos"].concat(ing), S.evIng, "evIng")}</label></div>` + chart("c_ei", (el) => C.bars(el, { x, stack: true, series: ser(sI, S.evIng, "#2E7D32") })) + tot(sI));
+    h += card("Gastos", `<div class="filters"><label>Ver ${opt(["Todos", "Fijo", "Variable", "Casa"].concat(gas), S.evGas, "evGas")}</label></div>` + chart("c_eg", (el) => C.bars(el, { x, stack: true, series: ser(sG, S.evGas, "#C62828") })) + tot(sG));
+    h += card("Ingreso y gasto acumulados (según los filtros de arriba)", chart("c_ac", (el) => C.line(el, { x, series: [{ name: "Ingresos acumulados", color: "#2E7D32", data: acum(sI) }, { name: "Gastos acumulados", color: "#C62828", data: acum(sG) }] })) + (hayP(sI) || hayP(sG) ? `<p class="muted">Incluye el presupuesto de los meses futuros.</p>` : ""));
     h += card("Top 10 categorías por gasto acumulado", chart("c_t10", (el) => C.hbars(el, { rows: eng.topGasto(S.evDesde + "-01", eomYm(S.evHasta), 10).map((r) => ({ cat: r.cat, valor: r.valor, color: r.grupo === "Casa" ? "#1F3A5F" : r.grupo === "Fijo" ? "#2A7F86" : "#D49A00" })) })));
     return h;
   }
@@ -1078,7 +1098,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     const b = e.target.closest("button, [data-act]"); if (!b) return;
     if (b.dataset.tab) { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); }
     else if (b.dataset.seg) { const [a, k] = b.dataset.seg.split("."); if (k) S[a][k] = b.dataset.v; else S[a] = b.dataset.v; render(); }
-    else if (b.dataset.chip) { if (b.dataset.chip === "mes") { S.pDesde = last; S.pHasta = last; } render(); }
+    else if (b.dataset.chip) { if (b.dataset.chip === "mes") { S.pModo = "mes"; S.pDesde = last; S.pHasta = last; } render(); }
     else if (b.dataset.act) actions(b);
     else if (false) exportDatos();
     else if (b.dataset.act === "json") download("finanzas_backup.json", JSON.stringify(window.SEED), "application/json");
@@ -1101,7 +1121,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "saveCuentas") guard(saveCuentas, "Cuentas guardadas"); else if (a === "saveFianza") guard(saveFianza, "Guardado"); else if (a === "addCuenta") guard(addCuenta, "Cuenta añadida");
     else if (a === "addOpen") { S.addMode = true; render(); window.scrollTo(0, 0); }
     else if (a === "addClose") { S.addMode = false; A.res = null; render(); }
-    else if (a === "pMesNav") { const base = S.pDesde === S.pHasta ? S.pHasta : S.pHasta; S.pDesde = S.pHasta = addMonths(base, Number(b.dataset.d)); render(); }
+    else if (a === "pMesNav") { S.pModo = "mes"; const base = S.pDesde === S.pHasta ? S.pHasta : S.pHasta; S.pDesde = S.pHasta = addMonths(base, Number(b.dataset.d)); render(); }
     else if (a === "presMesNav") { const L = presMeses(), n = L.indexOf(S.presMes || last) + Number(b.dataset.d); if (n >= 0 && n < L.length) { S.presMes = L[n]; S.presPend = {}; render(); } }
     else if (a === "presRow") { const i = b.dataset.i, els = [...document.querySelectorAll(`[data-li="${i}"][data-lf="presupuesto"],[data-pc="${i}"]`)].filter((x) => x.value.trim() !== x.dataset.orig);
       if (b.dataset.r === "no") { els.forEach((x) => delete S.presPend[x.dataset.pk]); render(); } else guard(() => savePres({ els, alcance: b.dataset.r }), "Presupuesto guardado"); }
@@ -1186,7 +1206,9 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     if (el.id === "iv_mes") { ES.invMes = el.value; render(); return; }
     const k = e.target.dataset && e.target.dataset.k; if (!k) return;
     if (k === "saldoMes") S.saldoHoy = false;
-    if (k === "pMesUno") { const v0 = e.target.value; if (!v0) return render(); S.pMesUno = v0; S.pDesde = S.pHasta = v0; return render(); }
+    if (k === "pAnio") { S.pDesde = e.target.value + "-01"; S.pHasta = e.target.value + "-12"; return render(); }
+    if (k === "evAnioD" || k === "evAnioH") { if (k === "evAnioD") S.evDesde = e.target.value + "-01"; else S.evHasta = e.target.value + "-12"; if (S.evHasta < S.evDesde) { if (k === "evAnioD") S.evHasta = e.target.value + "-12"; else S.evDesde = e.target.value + "-01"; } return render(); }
+    if (k === "pMesUno") { const v0 = e.target.value; if (!v0) return render(); S.pModo = "mes"; S.pMesUno = v0; S.pDesde = S.pHasta = v0; return render(); }
     if (k === "presMes") S.presPend = {};
     if (k === "invMes") S.invHoy = false;
     const v = e.target.value; S[k] = /^\d+$/.test(v) && k !== "igYear" && k !== "anioYear" && k !== "casaYear" ? Number(v) : v;

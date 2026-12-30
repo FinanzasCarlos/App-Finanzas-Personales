@@ -106,3 +106,5 @@ input.nm{width:130px;font-weight:600}
 .stky{position:sticky;top:0;z-index:20;background:var(--bg);padding:6px 0 2px;margin:0 -12px 8px;padding-left:12px;padding-right:12px;box-shadow:0 6px 8px -8px rgba(0,0,0,.25)}.stky>*:last-child{margin-bottom:6px}.stky .pbox{padding:8px}
 
 .auto{color:var(--mu);font-size:14px;padding:0 6px}.auto small{font-size:10px;text-transform:uppercase}
+
+.futb{background:#B0B7C0}
