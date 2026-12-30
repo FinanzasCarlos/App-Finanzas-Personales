@@ -108,3 +108,5 @@ input.nm{width:130px;font-weight:600}
 .auto{color:var(--mu);font-size:14px;padding:0 6px}.auto small{font-size:10px;text-transform:uppercase}
 
 .futb{background:#B0B7C0}
+
+.vrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}.vrow select{flex:1 1 100%}.vrow input[type=month]{flex:1 1 120px}.vrow input[type=text]{flex:1 1 90px;min-width:0}

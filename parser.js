@@ -461,6 +461,57 @@
     for (const x of res) { const key = x.r.concepto + "|" + x.r.cat; if (seen.has(key)) continue; seen.add(key); out.push(x.r); if (out.length >= (k || 10)) break; }
     return out;
   }
-  root.FinParser = { interpretar, norm, shiftConcepto, parseFecha, parseImportes, similares, tokens };
+
+  /* ---------- detección de VALORES de inversiones e inmuebles (antes que la IA) ---------- */
+  function levV(a, b) { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; }
+  const STOPV = new Set(["de", "la", "el", "del", "los", "las", "y", "en", "con", "mi", "mis", "calle", "plan", "cuenta", "fondo", "indexado", "fund", "etf", "the"]);
+  const toksV = (s) => norm(s).replace(/[^a-z0-9ñ]+/g, " ").trim().split(" ").filter((t) => t && !STOPV.has(t));
+  function tokScore(nameToks, textToks) { // 0..1 y nº de tokens largos acertados
+    let tot = 0, got = 0, long = 0;
+    nameToks.forEach((t) => { const w = /^\d+$/.test(t) ? 1 : t.length; tot += w; let best = 0;
+      textToks.forEach((x) => { let s = x === t ? 1 : 0; if (!s && t.length >= 5 && x.length >= 4) { const r = 1 - levV(t, x) / Math.max(t.length, x.length); if (r >= 0.78) s = r; else if (x.length >= 5 && (t.startsWith(x) || x.startsWith(t))) s = 0.9; } if (s > best) best = s; });
+      if (best >= 0.78) { got += w * best; if (t.length >= 3) long++; } });
+    return { score: tot ? got / tot : 0, long };
+  }
+  const CUE = /\b(valor|vale|valen|valoracion|valorad\w+|cierre|cierra|cerro|tasacion|tasad\w+|esta valorad\w+|a final de|a fin de|fin de mes|final de mes)\b/;
+  const KWINM = /\b(casa|piso|vivienda|inmueble|apartamento|garaje|local|chalet|trastero)\b/;
+  function importeValor(n) {
+    let t = n.replace(/\b(19|20)\d{2}\b/g, " ").replace(/\b(el|dia|del)\s+\d{1,2}\b/g, " ");
+    let best = null; const re = /(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)(\s*(mil|millones|millon|k)\b)?/g; let m;
+    while ((m = re.exec(t))) { let s = m[1]; s = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s.replace(",", "."); let v = Number(s); if (!isFinite(v)) continue; const u = m[3]; if (u === "mil" || u === "k") v *= 1000; else if (u === "millones" || u === "millon") v *= 1e6; best = Math.round(v * 100) / 100; }
+    return best;
+  }
+  function detectaValores(texto, ctx) {
+    const hoy = ctx.hoy, invs = (ctx.invMeta || []), inms = (ctx.inmuebles || []);
+    const out = { invValor: [], inmValor: [], avisos: [], resto: "" };
+    if (!invs.length && !inms.length) { out.resto = texto; return out; }
+    const segs = String(texto).split(/(?<=[a-záéíóúñ0-9])\s*[.;]\s+|\s*;\s*|\s+y\s+(?=(?:el|la|mi|mis|los|las)\b)|,\s+(?=(?:el|la|mi|mis)\s)/i);
+    const resto = [];
+    segs.forEach((seg) => {
+      const n = norm(seg); if (!CUE.test(n) || /\baport|\binvert|\binvirt|\bcompr|\bpag[ou]|\bgast/.test(n)) { resto.push(seg); return; }
+      const val = importeValor(n); if (val == null) { resto.push(seg); return; }
+      const tt = toksV(n);
+      const cI = inms.map((x) => ({ x, ...tokScore(toksV(x.nombre), tt) })).filter((c) => c.score >= 0.4 && c.long >= 1).sort((a, b) => b.score - a.score);
+      const cV = invs.map((m) => { const a = tokScore(toksV(m.nombre), tt), b = m.cuenta ? tokScore(toksV(m.cuenta), tt) : { score: 0, long: 0 }; return { m, score: a.score + 0.8 * b.score, nom: a.score, long: a.long + b.long, ac: m.estado === "Cerrada" ? 0 : 1 }; }).filter((c) => c.score >= 0.4 && c.long >= 1).sort((a, b) => (b.score + 0.05 * b.ac) - (a.score + 0.05 * a.ac));
+      const kw = KWINM.test(n); let tipo = null;
+      if (cI.length && (!cV.length || cI[0].score >= cV[0].score)) tipo = "inm"; else if (cV.length && !(kw && inms.length === 1 && cV[0].score < 0.7)) tipo = "inv"; else if (kw && inms.length) tipo = "inm";
+      if (!tipo) { resto.push(seg); return; }
+      const me = mesExplicito(n.replace(/\bdia \d+\b/g, ""), hoy), hy = Number(hoy.slice(0, 4)), hm = Number(hoy.slice(5, 7));
+      let mes = hoy.slice(0, 7); if (me) { const y = me.y || (me.m + 1 > hm ? hy - 1 : hy); mes = `${y}-${String(me.m + 1).padStart(2, "0")}`; }
+      if (tipo === "inm") {
+        const c = cI[0] ? cI.filter((q) => q.score >= cI[0].score - 0.05) : [];
+        const x = c.length === 1 ? c[0].x : (!c.length && inms.length === 1 ? inms[0] : null);
+        out.inmValor.push({ id: x ? x.id : "", nombre: x ? x.nombre : "", mes, valor: val });
+        if (!x) out.avisos.push(`Valor de inmueble: elige cuál (${inms.map((q) => q.nombre).join(", ")}).`);
+      } else {
+        const full = cV.filter((q) => q.nom >= 0.99 || q.score >= 0.99), top = full.length === 1 && cV[0] === full[0] ? [cV[0]] : cV.filter((q) => q.score >= cV[0].score - 0.25), ok = top.length === 1;
+        out.invValor.push({ inv: ok ? top[0].m.nombre : "", mes, valor: val });
+        if (!ok) out.avisos.push(`Valor de inversión: «${seg.trim()}» encaja con varias (${top.map((q) => q.m.nombre).join(", ")}); elige la correcta.`);
+      }
+    });
+    out.resto = resto.join(". ");
+    return out;
+  }
+  root.FinParser = { detectaValores, interpretar, norm, shiftConcepto, parseFecha, parseImportes, similares, tokens };
   if (typeof module !== "undefined" && module.exports) module.exports = root.FinParser;
 })(typeof window !== "undefined" ? window : globalThis);

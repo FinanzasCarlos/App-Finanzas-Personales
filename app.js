@@ -821,6 +821,8 @@
     if (r.nuevasC.length) { const cs = S0.cuentas.concat(r.nuevasC.map((n) => ({ cuenta: n, grupo: n, suma: true, inicial: 0, tipo: "Banco", nota: "" }))); await Store().saveKV("cuentas", cs); S0.cuentas = cs; }
     if (r.nuevasK.length) { const ls = S0.listas.concat(r.nuevasK.map((k) => ({ grupo: k.grupo, cat: k.cat, presupuesto: null, period: "Mensual", extra: null }))); await Store().saveKV("listas", ls); S0.listas = ls; }
     const fil = r.filas.slice().sort((a, b) => a.fecha.localeCompare(b.fecha));
+    for (const v of r.invValor) { if (!v.inv) throw new Error("Elige la inversión del valor"); if (!/^\d{4}-\d{2}$/.test(v.mes || "") || !isFinite(v.valor) || v.valor < 0) throw new Error("Mes o valor no válido en «" + v.inv + "»"); }
+    for (const v of (r.inmValor || [])) { if (v.id === "" || v.id == null || !eng.inmuebles.some((q) => String(q.id) === String(v.id))) throw new Error("Elige el inmueble del valor"); if (!/^\d{4}-\d{2}$/.test(v.mes || "") || !isFinite(v.valor) || v.valor < 0) throw new Error("Mes o valor no válido en el inmueble"); }
     let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)); const gm = {}, idm = {};
     fil.forEach((f) => { f.id = nid++; if (f.fid) idm[f.fid] = f.id; });
     const nuevos = fil.map((f) => { let grupo = null; if (f.gk) { if (!gm[f.gk]) gm[f.gk] = ++ng; grupo = gm[f.gk]; }
@@ -1010,6 +1012,7 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       <label>Cuenta<select data-i="${i}" data-f="cuenta">${opts(cuentaList(), f.cuenta)}</select></label><label>Tipo<select data-i="${i}" data-f="tipo">${opts(TIPOS, f.tipo)}</select></label>
       ${tras ? "" : `<label class="wide">Categoría<select data-i="${i}" data-f="cat"><option value=""></option>${opts(catList(), f.cat)}</select></label>`}
       <label class="wide">Concepto<input type="text" data-i="${i}" data-f="concepto" value="${esc(f.concepto)}"></label>
+      <label class="wide">¿Es en realidad otra cosa?<select data-conv data-i="${i}"><option value="">No, es un movimiento</option><option value="inv">Es el valor de una inversión</option><option value="inm">Es el valor de un inmueble</option></select></label>
       ${tras && tipoCuenta(f.cuenta) === "Inversión" ? `<label class="wide">Inversión (aportación)<select data-i="${i}" data-f="inv"><option value="">— elige —</option><option value="-" ${f.inv === "-" ? "selected" : ""}>No es aportación</option>${window.SEED.invMeta.filter((m) => m.cuenta === f.cuenta).map((m) => `<option ${f.inv === m.nombre ? "selected" : ""}>${esc(m.nombre)}</option>`).join("")}</select></label>` : ""}
       ${tarjetas().length ? `<label>Mes ${esc(tarjNombre())}${esTarj(f.cuenta) ? "" : " (opcional)"}<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
       ${needsInm(f.cat) ? `<label class="wide">Inmueble${f.inmueble ? "" : " (elige)"}<select data-i="${i}" data-f="inmueble"><option value=""${f.inmueble ? "" : " selected"}>— elige —</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${Number(f.inmueble) === x.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>` : ""}
@@ -1036,8 +1039,9 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       h += '<div id="resultados"></div>';
       if (r.avisos.length) h += `<section class="card warn2"><h3>Avisos</h3><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></section>`;
       const apD = derivaAport(r.filas); nf = r.filas.length; nv = apD.length + r.invValor.length + (r.inmValor || []).length;
-      if ((r.inmValor || []).length) h += `<section class="card"><h3>Valor de inmuebles</h3><ul>${r.inmValor.map((a) => `<li>${esc(a.nombre)} · ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en Inputs → Inmuebles (valor por mes). No son ingreso ni gasto.</p></section>`;
-      if (apD.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3><ul>${apD.map((a) => `<li>Aportación ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.importe)}</b></li>`).join("")}${r.invValor.map((a) => `<li>Valor ${esc(a.inv)} ${lblYm(a.mes)}: <b>${eur(a.valor)}</b></li>`).join("")}</ul><p class="muted">Se guardan en «Inv datos» además de en Datos. El valor de fin de mes lo dictas tú.</p></section>`;
+      const mval = (k, i, a2) => `<input type="month" data-vk="${k}" data-vi="${i}" data-vf="mes" value="${a2.mes}"><input type="text" inputmode="decimal" data-vk="${k}" data-vi="${i}" data-vf="valor" value="${String(a2.valor).replace(".", ",")}"><button class="x" title="Es un movimiento" data-act="aValToMov" data-vk="${k}" data-vi="${i}">⇄</button><button class="x" data-act="aValDel" data-vk="${k}" data-vi="${i}">✕</button>`;
+      if ((r.inmValor || []).length) h += `<section class="card"><h3>Valor de inmuebles</h3>${r.inmValor.map((a2, i) => `<div class="vrow"><select data-vk="inm" data-vi="${i}" data-vf="id"><option value="">— elige inmueble —</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${String(x.id) === String(a2.id) ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select>${mval("inm", i, a2)}</div>`).join("")}<p class="muted">Se guardan en Inputs → Inmuebles (valor por mes). No son ingreso ni gasto. ⇄ lo convierte en movimiento.</p></section>`;
+      if (apD.length || r.invValor.length) h += `<section class="card"><h3>Inversiones</h3>${apD.length ? `<ul>${apD.map((a2) => `<li>Aportación ${esc(a2.inv)} ${lblYm(a2.mes)}: <b>${eur(a2.importe)}</b></li>`).join("")}</ul>` : ""}${r.invValor.map((a2, i) => `<div class="vrow"><select data-vk="inv" data-vi="${i}" data-vf="inv"><option value="">— elige inversión —</option>${window.SEED.invMeta.map((m) => `<option ${m.nombre === a2.inv ? "selected" : ""}>${esc(m.nombre)}</option>`).join("")}</select>${mval("inv", i, a2)}</div>`).join("")}<p class="muted">El valor de fin de mes se guarda en Inputs → Inversiones, sin crear movimiento. ⇄ lo convierte en movimiento.</p></section>`;
       h += r.filas.map(fichaRow).join("");
     }
     h += card("Grabar audio", `<p class="muted">Usa el micrófono del teclado del iPhone para dictar. ${window.FinLLM && window.FinLLM.getKey() && window.FinLLM.iaOn() ? "La IA (✦) interpreta la frase con tu histórico." : "Puedes activar la IA gratuita en Inputs → Otros."}</p>`);
@@ -1050,12 +1054,22 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     A.texto = val("#a_txt");
     const ctx = { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta, inmuebles: eng.inmuebles };
     let rs = null; const L = window.FinLLM;
-    if (L && L.getKey() && L.iaOn() && A.texto.trim()) {
-      const btn = $('[data-act="aInterp"]'); if (btn) { btn.disabled = true; btn.textContent = "Interpretando…"; }
-      try { rs = await L.interpretar(A.texto, ctx); }
-      catch (e) { console.error(e); toast("IA no disponible (" + (e.message || e) + "). Uso el intérprete local.", true); rs = null; }
+    const det = window.FinParser.detectaValores(A.texto, ctx), hayDet = det.invValor.length || det.inmValor.length, tx = hayDet ? det.resto : A.texto;
+    if (hayDet && !/\d/.test(tx)) rs = { filas: [], avisos: [], invAport: [], invValor: [], inmValor: [] };
+    else {
+      if (L && L.getKey() && L.iaOn() && tx.trim()) {
+        const btn = $('[data-act="aInterp"]'); if (btn) { btn.disabled = true; btn.textContent = "Interpretando…"; }
+        try { rs = await L.interpretar(tx, ctx); }
+        catch (e) { console.error(e); toast("IA no disponible (" + (e.message || e) + "). Uso el intérprete local.", true); rs = null; }
+      }
+      if (!rs) rs = window.FinParser.interpretar(tx, ctx);
     }
-    if (!rs) rs = window.FinParser.interpretar(A.texto, ctx);
+    if (hayDet) {
+      rs.invValor = det.invValor.concat((rs.invValor || []).filter((x) => !det.invValor.some((d) => d.inv && d.inv === x.inv && d.mes === x.mes)));
+      rs.inmValor = det.inmValor.concat((rs.inmValor || []).filter((x) => !det.inmValor.some((d) => d.id && d.id === x.id && d.mes === x.mes)));
+      rs.avisos = det.avisos.concat(rs.avisos || []);
+    }
+    rs.inmValor = rs.inmValor || [];
     if (eng.inmuebles.length > 1) { const n = window.FinParser.norm(A.texto), hit = eng.inmuebles.filter((x) => n.includes(window.FinParser.norm(x.nombre))); if (hit.length === 1) rs.filas.forEach((f) => { if (needsInm(f.cat) && !f.inmueble) f.inmueble = hit[0].id; }); }
     A.res = rs; render(); setTimeout(() => { const el = $("#resultados"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
@@ -1158,7 +1172,9 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "edSign") { const el = $("#ed_importe"), n = num(el.value); if (n != null) el.value = String(-n).replace(".", ","); else if (el.value.trim() && !el.value.trim().startsWith("-")) el.value = "-" + el.value.trim(); }
     else if (a === "aSign") { const f = A.res.filas[Number(b.dataset.i)]; f.importe = -f.importe; render(); }
     else if (a === "aTpl") { A.texto = "Fecha , cuenta , tipo , categoría , concepto , importe "; render(); const t = $("#a_txt"); if (t) { t.focus(); t.setSelectionRange(6, 6); } }
-    else if (a === "aInterp") aInterp(); else if (a === "aManual") { A.texto = val("#a_txt"); A.res = A.res || { filas: [], avisos: [], invAport: [], invValor: [] }; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: "", importe: 0, vinc: null, vincLocal: null, grupoKey: null, revisar: "", _nota: "" }); render(); }
+    else if (a === "aValDel") { (b.dataset.vk === "inm" ? A.res.inmValor : A.res.invValor).splice(Number(b.dataset.vi), 1); render(); }
+    else if (a === "aValToMov") { const L2 = b.dataset.vk === "inm" ? A.res.inmValor : A.res.invValor, it = L2.splice(Number(b.dataset.vi), 1)[0]; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: (A.texto || "").slice(0, 40), importe: -(it ? it.valor : 0), vinc: null, vincLocal: null, grupoKey: null, revisar: "Sí", _nota: "" }); render(); }
+    else if (a === "aInterp") aInterp(); else if (a === "aManual") { A.texto = val("#a_txt"); A.res = A.res || { filas: [], avisos: [], invAport: [], invValor: [], inmValor: [] }; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: "", importe: 0, vinc: null, vincLocal: null, grupoKey: null, revisar: "", _nota: "" }); render(); }
     else if (a === "aDel") { A.res.filas.splice(Number(b.dataset.i), 1); A.res.filas.forEach((f) => { if (f.vincLocal != null) f.vincLocal = null; }); render(); }
     else if (a === "aClear") { A.res = null; render(); }
     else if (a === "aSave") guard(aSave, "Guardado");
@@ -1195,6 +1211,19 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
         await Store().wipe(); await Store().importSeed(o); location.reload();
       });
       fr.readAsText(el.files[0]); el.value = ""; return;
+    }
+    if (el.dataset && el.dataset.vk !== undefined && A.res) {
+      const it = (el.dataset.vk === "inm" ? A.res.inmValor : A.res.invValor)[Number(el.dataset.vi)], k = el.dataset.vf; if (!it) return;
+      if (k === "valor") { const n = num(/^\d{1,3}(\.\d{3})+$/.test(el.value.trim()) ? el.value.trim().replace(/\./g, "") : el.value); if (n == null || n < 0) toast("Valor no válido", true); else it.valor = n; }
+      else if (k === "id") { const x = eng.inmuebles.find((q) => String(q.id) === el.value); it.id = x ? x.id : ""; it.nombre = x ? x.nombre : ""; }
+      else it[k] = el.value;
+      return;
+    }
+    if (el.dataset && el.dataset.conv !== undefined && A.res) {
+      const i = Number(el.dataset.i), f = A.res.filas[i], w = el.value; if (!f || !w) return;
+      const it = { mes: (f.fecha || today).slice(0, 7), valor: Math.abs(f.importe) };
+      if (w === "inv") { it.inv = ""; A.res.invValor.push(it); } else { const u = eng.inmuebles.length === 1 ? eng.inmuebles[0] : null; it.id = u ? u.id : ""; it.nombre = u ? u.nombre : ""; A.res.inmValor = A.res.inmValor || []; A.res.inmValor.push(it); }
+      A.res.filas.splice(i, 1); A.res.filas.forEach((q) => { if (q.vincLocal != null) q.vincLocal = null; }); render(); return;
     }
     if (el.dataset && el.dataset.f !== undefined && el.dataset.i !== undefined && A.res) {
       const f = A.res.filas[Number(el.dataset.i)], k = el.dataset.f; if (!f) return;
