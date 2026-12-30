@@ -167,7 +167,7 @@
   function interpretar(texto, ctx) {
     const hoy = ctx.hoy, datos = ctx.datos, cuentas = ctx.cuentas, metas = ctx.invMeta || [];
     const idx = buildIndex(datos), cats = new Set(ctx.listas.map((l) => l.cat));
-    const filas = [], avisos = [], invAport = [], invValor = [];
+    const filas = [], avisos = [], invAport = [], invValor = [], inmValor = [];
     const TARJ = (cuentas || []).filter((c) => c.tipo === "Tarjeta sin saldo").map((c) => c.cuenta), esT = (nm) => TARJ.includes(nm), T0 = TARJ[0] || "", tarjN = TARJ.map((t) => norm(t));
     const MESK = T0 ? "mes " + norm(T0).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "", mesAlt = MESK ? "|" + MESK : "";
     const modoCuenta = (() => { const c = {}; datos.slice(-150).forEach((r) => { if (r.tipo === "Gasto" && !esT(r.cuenta)) c[r.cuenta] = (c[r.cuenta] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || (cuentas.find((c) => c.tipo === "Banco") || {}).cuenta || ""; })();
@@ -316,6 +316,12 @@
           continue;
         }
       }
+      /* --- valor de inmueble --- */
+      if (!inv && valVerb && ctx.inmuebles && ctx.inmuebles.length && !/aport|invert|invirt/.test(n)) {
+        const lst = ctx.inmuebles, hit = lst.filter((x) => n.includes(norm(x.nombre))), kw = /\b(casa|piso|vivienda|inmueble|apartamento|garaje|local)\b/.test(n);
+        if (hit.length === 1 || (kw && lst.length === 1)) { const x = hit[0] || lst[0]; inmValor.push({ id: x.id, nombre: x.nombre, mes: fd.span ? fd.fecha.slice(0, 7) : hoy.slice(0, 7), valor: importe }); continue; }
+        if (kw) { avisos.push(`Valor de inmueble sin guardar: hay varios inmuebles (${lst.map((q) => q.nombre).join(", ")}). Di el nombre.`); continue; }
+      }
       /* --- valor de inversión --- */
       if (inv && valVerb && !/aport|invert|invirt/.test(n)) {
         const mesRef = fd.span ? fd.fecha.slice(0, 7) : hoy.slice(0, 7);
@@ -446,7 +452,7 @@
       if (d) { f._dup = d.id; avisos.push(`Posible duplicado: ${f.fecha} ${f.cuenta} ${fmtEur(f.importe)} ya existe (#${d.id} «${d.concepto}»).`); }
     });
     filas.forEach((f) => { if (f.revisar === "Sí" && !f._nota) f._nota = "revisar"; });
-    return { filas, avisos, invAport, invValor };
+    return { filas, avisos, invAport, invValor, inmValor };
   }
 
   /* ejemplos del histórico parecidos a un texto (sin importes) para dárselos a la IA */
