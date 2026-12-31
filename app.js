@@ -229,11 +229,11 @@
     h += card("Inversiones activas", tbl(["Inversión", "Aportado", "Valor", "Beneficio"], rows));
     if (inv.cerradas.length) h += card("Inversiones cerradas", tbl(["Inversión", "Aportado", "Recibido", "Beneficio"], inv.cerradas.map((f) => tr([esc(f.nombre), eur(f.bruto), eur(f.bruto + f.beneficio), `${money(f.beneficio)}<small class="sub ${cls(f.rentab || 0)}">${f.rentab == null ? "" : pct(f.rentab)}</small>`]))));
     const nomsInv = (window.SEED.invMeta || []).map((m) => m.nombre), selI = nomsInv.includes(S.invSel) ? S.invSel : "";
-    const serI = () => eng.serieInversiones(S.invDesde, S.invHasta, selI);
+    const serI = () => eng.serieInversiones(S.invDesde, S.invHasta, selI), xl = (s) => s.map((r) => (r.fecha ? fechaEs(r.fecha) : lblYm(r.ym)));
     h += card("Evolución de las inversiones", `<div class="filters"><label>Inversión <select data-k="invSel"><option value="">Todas</option>${nomsInv.map((n) => `<option ${n === selI ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label></div><div class="filters"><label>Desde ${mInput("invDesde", S.invDesde)}</label><label>Hasta ${mInput("invHasta", S.invHasta)}</label></div>` +
-      `<h4 class="sub-h">Valor y aportado</h4>` + chart("c_ie", (el) => { const s = serI(); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Valor", color: "#2A7F86", data: s.map((r) => r.valor) }, { name: "Aportado", color: "#9AA5B1", data: s.map((r) => r.aportado), dash: true }] }); }) +
-      `<h4 class="sub-h">Beneficio</h4>` + chart("c_ib", (el) => { const s = serI(); C.line(el, { x: s.map((r) => lblYm(r.ym)), series: [{ name: "Beneficio", color: "#2E7D32", posneg: true, data: s.map((r) => r.beneficio) }] }); }) +
-      `<p class="muted">La curva empieza en el primer mes con aportación o valor. Beneficio: verde por encima de 0 y rojo por debajo.</p>`);
+      `<h4 class="sub-h">Valor y aportado</h4>` + chart("c_ie", (el) => { const s = serI(); C.line(el, { x: xl(s), series: [{ name: "Valor", color: "#2A7F86", data: s.map((r) => r.valor) }, { name: "Aportado", color: "#9AA5B1", data: s.map((r) => r.aportado), dash: true }] }); }) +
+      `<h4 class="sub-h">Beneficio</h4>` + chart("c_ib", (el) => { const s = serI(); C.line(el, { x: xl(s), series: [{ name: "Beneficio", color: "#2E7D32", posneg: true, data: s.map((r) => r.beneficio) }] }); }) +
+      (() => { const cs = selI ? serI().find((r) => r.fecha) : null; return cs ? `<p class="muted"><b>${esc(selI)}</b> vendida el <b>${fechaEs(cs.fecha)}</b>: recibido ${eur(cs.valor)} · aportado ${eur(cs.aportado)} · <span class="${cls(cs.beneficio)}">${cs.beneficio >= 0 ? "beneficio" : "pérdida"} ${eur(Math.abs(cs.beneficio))}</span>.</p>` : ""; })() + `<p class="muted">La curva empieza en el primer mes con aportación o valor. Beneficio: verde por encima de 0 y rojo por debajo.</p>`);
     return h;
   }
 
