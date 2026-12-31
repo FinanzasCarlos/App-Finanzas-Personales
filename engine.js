@@ -381,7 +381,7 @@
       const inv = this.inversiones(ym);
       if (nombre) {
         const f = inv.filas.find((x) => x.nombre === nombre), ini = f && (Math.abs(f.neto) > 0.004 || Math.abs(f.valor) > 0.004 || f.bruto > 0.004);
-        return ini ? { ym, valor: f.valor, aportado: f.neto, beneficio: f.beneficio } : { ym, valor: null, aportado: null, beneficio: null };
+        return ini && f.estado !== "cerrada" ? { ym, valor: f.valor, aportado: f.neto, beneficio: f.beneficio } : { ym, valor: null, aportado: null, beneficio: null };
       }
       const k = inv.kpi, ini = Math.abs(k.capital) > 0.004 || Math.abs(k.valor) > 0.004;
       return ini ? { ym, valor: k.valor, aportado: k.capital, beneficio: k.latente } : { ym, valor: null, aportado: null, beneficio: null };
