@@ -375,9 +375,16 @@
     const tot = Object.values(m).reduce((a, b) => a + b, 0);
     return Object.entries(m).map(([k, v]) => ({ etiqueta: k, valor: r2(v), pct: tot ? v / tot : 0 })).sort((a, b) => b.valor - a.valor);
   };
-  P.serieInversiones = function (desdeYm, hastaYm) {
+  /* nombre vacío = todas las activas. Antes de que la inversión empiece (sin aportado ni valor) devuelve null: la curva no se dibuja. */
+  P.serieInversiones = function (desdeYm, hastaYm, nombre) {
     return monthsBetween(desdeYm, hastaYm).map((ym) => {
-      const k = this.inversiones(ym).kpi; return { ym, valor: k.valor, aportado: k.capital, beneficio: k.latente };
+      const inv = this.inversiones(ym);
+      if (nombre) {
+        const f = inv.filas.find((x) => x.nombre === nombre), ini = f && (Math.abs(f.neto) > 0.004 || Math.abs(f.valor) > 0.004 || f.bruto > 0.004);
+        return ini ? { ym, valor: f.valor, aportado: f.neto, beneficio: f.beneficio } : { ym, valor: null, aportado: null, beneficio: null };
+      }
+      const k = inv.kpi, ini = Math.abs(k.capital) > 0.004 || Math.abs(k.valor) > 0.004;
+      return ini ? { ym, valor: k.valor, aportado: k.capital, beneficio: k.latente } : { ym, valor: null, aportado: null, beneficio: null };
     });
   };
 

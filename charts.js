@@ -38,6 +38,7 @@
     const { W, H } = frame(el, o.height || 230), padL = 44, padR = 10, padT = 10, padB = 24;
     const n = o.x.length; if (!n) { el.innerHTML = '<p class="muted">Sin datos</p>'; return; }
     let all = []; o.series.forEach((s) => s.data.forEach((v) => v != null && all.push(v)));
+    if (!all.length) { el.innerHTML = '<p class="muted">Sin datos en este periodo</p>'; return; }
     const ticks = niceTicks(Math.min(0, ...all) === 0 && Math.min(...all) >= 0 ? Math.min(...all) * 0.9 : Math.min(...all), Math.max(...all), 4);
     const lo = ticks[0], hi = ticks[ticks.length - 1];
     const X = (i) => padL + (n === 1 ? (W - padL - padR) / 2 : (i * (W - padL - padR)) / (n - 1)), Y = (v) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo || 1));
@@ -46,7 +47,18 @@
     const step = Math.ceil(n / Math.max(2, Math.floor((W - padL) / 52)));
     o.x.forEach((l, i) => { if (i % step === 0 || i === n - 1 && n < 3) svg += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" class="ax">${esc(l)}</text>`; });
     o.series.forEach((s) => {
-      let d = ""; s.data.forEach((v, i) => { if (v != null) d += (d ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); });
+      if (s.posneg) { // verde por encima de 0, rojo por debajo (corta el tramo en el cruce con 0)
+        const G = "#2E7D32", R = "#C62828", seg = []; let prev = null;
+        s.data.forEach((v, i) => { if (v == null) { prev = null; return; }
+          if (prev) { const [pi, pv] = prev; if ((pv < 0 && v > 0) || (pv > 0 && v < 0)) { const t = pv / (pv - v), xc = X(pi) + (X(i) - X(pi)) * t; seg.push([X(pi), Y(pv), xc, Y(0), pv > 0 ? G : R], [xc, Y(0), X(i), Y(v), v > 0 ? G : R]); }
+            else seg.push([X(pi), Y(pv), X(i), Y(v), (pv + v) >= 0 ? G : R]); }
+          prev = [i, v]; });
+        seg.forEach((q) => { svg += `<line x1="${q[0].toFixed(1)}" y1="${q[1].toFixed(1)}" x2="${q[2].toFixed(1)}" y2="${q[3].toFixed(1)}" stroke="${q[4]}" stroke-width="2.2" stroke-linecap="round"/>`; });
+        if (n <= 40) s.data.forEach((v, i) => { if (v != null) svg += `<circle cx="${X(i)}" cy="${Y(v)}" r="2.2" fill="${v >= 0 ? G : R}"/>`; });
+        else s.data.forEach((v, i) => { if (v != null && s.data.filter((q) => q != null).length === 1) svg += `<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="${v >= 0 ? G : R}"/>`; });
+        return;
+      }
+      let d = ""; s.data.forEach((v, i) => { if (v != null) d += (d ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1); else d += d ? "" : ""; });
       svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" ${s.dash ? 'stroke-dasharray="5 4"' : ""}/>`;
       if (n <= 40) s.data.forEach((v, i) => { if (v != null) svg += `<circle cx="${X(i)}" cy="${Y(v)}" r="2.2" fill="${s.color}"/>`; });
     });
