@@ -150,8 +150,8 @@ Frase dictada: «${texto}»`;
       const tipo = ["Gasto", "Ingreso", "Reembolso", "Traspaso", "Agrupado"].find((t) => norm(t) === norm(m.tipo || "")) || "Gasto";
       let cuenta = matchLista(m.cuenta, cuentasN) || (norm(m.cuenta || "").startsWith("imagin") ? "Imagin 1" : null);
       if (!cuenta) { avisos.push(`Fila ${i + 1}: la cuenta «${m.cuenta || ""}» no existe; elígela.`); cuenta = ""; rev = "Sí"; }
-      let cat = tipo === "Traspaso" ? "" : matchLista(m.categoria, cats);
-      if (tipo !== "Traspaso" && !cat) { avisos.push(`Fila ${i + 1}: la categoría «${m.categoria || ""}» no está en tu lista; elígela.`); cat = "Sin categorizar"; rev = "Sí"; }
+      let cat = tipo === "Traspaso" || tipo === "Agrupado" ? "" : matchLista(m.categoria, cats);
+      if (tipo !== "Traspaso" && tipo !== "Agrupado" && !cat) { avisos.push(`Fila ${i + 1}: la categoría «${m.categoria || ""}» no está en tu lista; elígela.`); cat = "Sin categorizar"; rev = "Sí"; }
       let imp = numEs(m.importe); if (!isFinite(imp)) { avisos.push(`Fila ${i + 1}: importe no válido.`); imp = 0; rev = "Sí"; }
       imp = r2(imp);
       if (tipo === "Gasto") imp = -Math.abs(imp); else if (tipo === "Reembolso") imp = Math.abs(imp);

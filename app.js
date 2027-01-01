@@ -1019,7 +1019,8 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
       ${tras && tipoCuenta(f.cuenta) === "Inversión" ? `<label class="wide">Inversión (aportación)<select data-i="${i}" data-f="inv"><option value="">— elige —</option><option value="-" ${f.inv === "-" ? "selected" : ""}>No es aportación</option>${window.SEED.invMeta.filter((m) => m.cuenta === f.cuenta).map((m) => `<option ${f.inv === m.nombre ? "selected" : ""}>${esc(m.nombre)}</option>`).join("")}</select></label>` : ""}
       ${tarjetas().length ? `<label>Mes ${esc(tarjNombre())}${esTarj(f.cuenta) ? "" : " (opcional)"}<input type="month" data-i="${i}" data-f="mesCobee" value="${f.mesCobee || ""}"></label>` : ""}
       ${needsInm(f.cat) ? `<label class="wide">Inmueble${f.inmueble ? "" : " (elige)"}<select data-i="${i}" data-f="inmueble"><option value=""${f.inmueble ? "" : " selected"}>— elige —</option>${eng.inmuebles.map((x) => `<option value="${x.id}" ${Number(f.inmueble) === x.id ? "selected" : ""}>${esc(x.nombre)}</option>`).join("")}</select></label>` : ""}
-      ${f.tipo === "Reembolso" ? (f.vincLocal != null ? `<label>Vinculado a<input type="text" value="fila ${f.vincLocal + 1} de esta lista" disabled></label>` : `<label>Vinculado a (ID)<input type="text" inputmode="numeric" data-i="${i}" data-f="vinc" value="${f.vinc ?? ""}"></label>`) : ""}
+      ${f.tipo === "Reembolso" || f.tipo === "Ajuste" ? (f.vincLocal != null ? `<label>Vinculado a<input type="text" value="fila ${f.vincLocal + 1} de esta lista" disabled></label>` : `<label>Vinculado a (ID)<input type="text" inputmode="numeric" data-i="${i}" data-f="vinc" value="${f.vinc ?? ""}"></label>`) : ""}
+      ${f.tipo === "Agrupado" ? `<div class="wide"><button class="btn sm" data-act="aRepartir" data-i="${i}">Crear ajustes automáticos (${A.res.filas.filter((q) => q.tipo === "Ajuste" && q.vincLocal === i).length} ahora)</button></div>` : ""}
       <label>Revisar<select data-i="${i}" data-f="revisar"><option value=""></option><option ${f.revisar === "Sí" ? "selected" : ""}>Sí</option></select></label></div>
       ${f.grupoKey ? `<p class="muted">Traspaso: las dos filas comparten el mismo grupo (se asigna al guardar).</p>` : ""}${f._nota ? `<p class="muted">⚑ ${esc(f._nota)}</p>` : ""}</div>`;
   }
@@ -1053,6 +1054,38 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     return h;
   }
   function iaLbl() { const L = window.FinLLM; return L && L.getKey() && L.iaOn() ? " ✦ IA" : ""; }
+  /* ---------- Agrupado: reparto automático en filas Ajuste ---------- */
+  const MESES_N = "enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre".split(" ");
+  const claveAgr = (s) => { let t = window.FinParser.norm(s || "").replace(/\(.*?\)/g, " "); MESES_N.forEach((m) => { t = t.replace(new RegExp("\\b" + m + "\\b", "g"), " "); }); return t.replace(/\b\d{2,4}\b/g, " ").replace(/[^a-z0-9ñ ]+/g, " ").replace(/\s+/g, " ").trim(); };
+  const r2a = (v) => Math.round(v * 100) / 100;
+  function repartoAgrupado(f, texto) { // → { ajustes:[{cat,importe,concepto,inmueble}], signo, aviso }
+    const norm = window.FinParser.norm, base = norm((f.concepto || "") + " " + (texto || "")), ym = f.fecha.slice(0, 7), tot = Math.abs(f.importe);
+    if (/hipoteca|prestamo hipotec/.test(base)) {
+      const hs = eng.inmuebles.filter((x) => x.hipoteca && x.hipoteca.cuotas && x.hipoteca.cuotas.length);
+      const byName = hs.filter((x) => base.includes(norm(x.nombre))), x = byName.length === 1 ? byName[0] : hs.length === 1 ? hs[0] : null;
+      if (!x) return { ajustes: [], aviso: hs.length ? "Cuota de hipoteca: di de qué inmueble es (" + hs.map((q) => q.nombre).join(", ") + ")." : "No hay ninguna hipoteca dada de alta." };
+      const c = x.hipoteca.cuotas.find((q) => q.fecha && q.fecha.slice(0, 7) === ym);
+      if (!c) return { ajustes: [], aviso: `El cuadro de la hipoteca de ${x.nombre} no tiene cuota en ${lblYm(ym)}.` };
+      const inter = r2a(c.interes || 0), amort = r2a(tot - inter), et = `${f.concepto}`;
+      const aj = [{ cat: eng.INTERESES[0], importe: -inter, concepto: `Ajuste gasto real: ${et} · intereses`, inmueble: x.id }, { cat: eng.AMORT[0], importe: -amort, concepto: `Ajuste gasto real: ${et} · amortización`, inmueble: x.id }];
+      const dif = Math.abs(tot - (c.cuota || 0)) > 0.02 ? `La cuota del cuadro es ${eur(c.cuota || 0)} y el cobro ${eur(tot)}: intereses del cuadro (${eur(inter)}) y el resto a amortización; revísalo.` : "";
+      return { ajustes: aj, signo: -1, aviso: dif };
+    }
+    const k = claveAgr(f.concepto); if (!k) return { ajustes: [], aviso: "" };
+    const ds = window.SEED.datos, pad = ds.filter((d) => d.tipo === "Agrupado" && claveAgr(d.concepto) === k && ds.some((h) => h.vinc === d.id && h.tipo === "Ajuste")).sort((p, q) => (p.fecha < q.fecha ? 1 : -1))[0];
+    if (!pad) return { ajustes: [], aviso: `No hay un reparto anterior de «${f.concepto}»: añade los ajustes a mano (⇄ no hace falta).` };
+    const hs = ds.filter((h) => h.vinc === pad.id && h.tipo === "Ajuste"), suma = r2a(Math.abs(hs.reduce((s, h) => s + h.importe, 0)));
+    const aj = hs.map((h) => ({ cat: h.cat, importe: h.importe, concepto: h.concepto, inmueble: h.inmueble }));
+    return { ajustes: aj, signo: Math.sign(pad.importe) || -1, aviso: Math.abs(suma - tot) > 0.02 ? `El reparto del ${fechaEs(pad.fecha)} sumaba ${eur(suma)} y este importe es ${eur(tot)} (diferencia ${eur(tot - suma)}): revisa los ajustes.` : "" };
+  }
+  function creaAjustes(res, i, texto) { // añade al final las filas Ajuste de la fila agrupada i; devuelve nº creado
+    const f = res.filas[i]; if (!f || f.tipo !== "Agrupado" || res.filas.some((q) => q.tipo === "Ajuste" && q.vincLocal === i)) return 0;
+    const r = repartoAgrupado(f, texto); if (r.aviso) { res.avisos.push(r.aviso); if (r.ajustes.length || /revisa|di de|no tiene/i.test(r.aviso)) f.revisar = "Sí"; }
+    if (!r.ajustes.length) return 0;
+    if (r.signo) f.importe = r.signo * Math.abs(f.importe);
+    r.ajustes.forEach((a) => res.filas.push({ fecha: f.fecha, mesCobee: "", cuenta: "(ajuste)", tipo: "Ajuste", cat: a.cat, concepto: a.concepto, importe: a.importe, vinc: null, vincLocal: i, grupoKey: null, revisar: "", inmueble: a.inmueble }));
+    return r.ajustes.length;
+  }
   async function aInterp() {
     A.texto = val("#a_txt");
     const ctx = { hoy: today, datos: window.SEED.datos, cuentas: window.SEED.cuentas, listas: window.SEED.listas, invMeta: window.SEED.invMeta, inmuebles: eng.inmuebles };
@@ -1074,14 +1107,20 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     }
     rs.inmValor = rs.inmValor || [];
     if (eng.inmuebles.length > 1) { const n = window.FinParser.norm(A.texto), hit = eng.inmuebles.filter((x) => n.includes(window.FinParser.norm(x.nombre))); if (hit.length === 1) rs.filas.forEach((f) => { if (needsInm(f.cat) && !f.inmueble) f.inmueble = hit[0].id; }); }
+    rs.avisos = rs.avisos || [];
+    rs.filas.forEach((f) => { // «cuota hipoteca» o un concepto que ya repartes en tu histórico → se trata como Agrupado aunque no lo digas
+      if (f.tipo === "Gasto" && f.cuenta !== "(ajuste)") { const nc = window.FinParser.norm(f.concepto || ""), k = claveAgr(f.concepto);
+        if (/cuota.*hipoteca|hipoteca.*cuota|recibo hipoteca/.test(nc) || (k && window.SEED.datos.some((d) => d.tipo === "Agrupado" && claveAgr(d.concepto) === k))) { f.tipo = "Agrupado"; f.cat = ""; } }
+      if (f.tipo === "Agrupado") f.cat = ""; });
+    for (let i = 0, n = rs.filas.length; i < n; i++) creaAjustes(rs, i, A.texto);
     A.res = rs; render(); setTimeout(() => { const el = $("#resultados"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
   }
   async function aSave() {
     const r = A.res, S0 = window.SEED; if (!r) return;
-    for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (esTarj(f.cuenta) && !f.mesCobee) throw new Error("Falta el mes de cierre de la tarjeta");  if (needsInm(f.cat) && !f.inmueble) throw new Error("Elige el inmueble en «" + f.concepto + "»"); if (f.tipo === "Traspaso" && tipoCuenta(f.cuenta) === "Inversión" && !f.inv) throw new Error("Elige la inversión del traspaso a " + f.cuenta + " (o «No es aportación»)"); }
+    for (const f of r.filas) { if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha)) throw new Error("Fecha no válida"); if (!isFinite(f.importe) || f.importe === 0) throw new Error("Importe no válido"); if (!f.cuenta) throw new Error("Falta la cuenta"); if (f.tipo !== "Traspaso" && f.tipo !== "Agrupado" && !f.cat) throw new Error("Falta la categoría en «" + f.concepto + "»"); if (esTarj(f.cuenta) && !f.mesCobee) throw new Error("Falta el mes de cierre de la tarjeta");  if (needsInm(f.cat) && !f.inmueble) throw new Error("Elige el inmueble en «" + f.concepto + "»"); if (f.tipo === "Traspaso" && tipoCuenta(f.cuenta) === "Inversión" && !f.inv) throw new Error("Elige la inversión del traspaso a " + f.cuenta + " (o «No es aportación»)"); }
     let nid = Math.max(0, ...S0.datos.map((d) => d.id)) + 1, ng = Math.max(0, ...S0.datos.map((d) => d.grupo || 0)) + 1; const gm = {}, ids = r.filas.map(() => nid++);
     const rows = r.filas.map((f, i) => { if (f.grupoKey && !gm[f.grupoKey]) gm[f.grupoKey] = ng++;
-      return { id: ids[i], fecha: f.fecha, mesCobee: tarjetas().length ? f.mesCobee || "" : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "", inmueble: needsInm(f.cat) ? Number(f.inmueble) : undefined }; });
+      return { id: ids[i], fecha: f.fecha, mesCobee: tarjetas().length ? f.mesCobee || "" : "", cuenta: f.cuenta, tipo: f.tipo, cat: f.tipo === "Traspaso" || f.tipo === "Agrupado" ? "" : f.cat, concepto: f.concepto.trim(), importe: f.importe, vinc: f.vincLocal != null ? ids[f.vincLocal] : (f.vinc || null), grupo: f.grupoKey ? gm[f.grupoKey] : null, revisar: f.revisar || "", filaOrig: null, catAnt: "", inmueble: needsInm(f.cat) ? Number(f.inmueble) : undefined }; });
     if (rows.length) { await Store().insertDatos(rows); rows.forEach((x) => S0.datos.push(x)); }
     const apN = derivaAport(r.filas);
     if (apN.length) { const ap = S0.invAport.map((a) => Object.assign({}, a)); apN.forEach((n) => { const e = ap.find((a) => a.inv === n.inv && a.mes === n.mes); if (e) e.importe = Math.round((e.importe + n.importe) * 100) / 100; else ap.push(Object.assign({}, n)); }); await Store().saveKV("invAport", ap); S0.invAport = ap; }
@@ -1178,7 +1217,8 @@ grant select, insert, update, delete on public.datos, public.kv to authenticated
     else if (a === "aValDel") { (b.dataset.vk === "inm" ? A.res.inmValor : A.res.invValor).splice(Number(b.dataset.vi), 1); render(); }
     else if (a === "aValToMov") { const L2 = b.dataset.vk === "inm" ? A.res.inmValor : A.res.invValor, it = L2.splice(Number(b.dataset.vi), 1)[0]; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: (A.texto || "").slice(0, 40), importe: -(it ? it.valor : 0), vinc: null, vincLocal: null, grupoKey: null, revisar: "Sí", _nota: "" }); render(); }
     else if (a === "aInterp") aInterp(); else if (a === "aManual") { A.texto = val("#a_txt"); A.res = A.res || { filas: [], avisos: [], invAport: [], invValor: [], inmValor: [] }; A.res.filas.push({ fecha: today, mesCobee: "", cuenta: window.SEED.cuentas[1] ? window.SEED.cuentas[1].cuenta : "", tipo: "Gasto", cat: "", concepto: "", importe: 0, vinc: null, vincLocal: null, grupoKey: null, revisar: "", _nota: "" }); render(); }
-    else if (a === "aDel") { A.res.filas.splice(Number(b.dataset.i), 1); A.res.filas.forEach((f) => { if (f.vincLocal != null) f.vincLocal = null; }); render(); }
+    else if (a === "aRepartir") { const i = Number(b.dataset.i), n = creaAjustes(A.res, i, A.texto); if (!n) toast(A.res.filas.some((q) => q.tipo === "Ajuste" && q.vincLocal === i) ? "Ya tiene ajustes" : "No he podido repartirlo: mira los avisos", true); render(); }
+    else if (a === "aDel") { const i = Number(b.dataset.i), F = A.res.filas, quita = new Set([i].concat(F.map((f, j) => (f.tipo === "Ajuste" && f.vincLocal === i ? j : -1)).filter((j) => j >= 0))), mp = {}; let c = 0; F.forEach((f, j) => { if (!quita.has(j)) mp[j] = c++; }); A.res.filas = F.filter((f, j) => !quita.has(j)); A.res.filas.forEach((f) => { if (f.vincLocal != null) f.vincLocal = mp[f.vincLocal] != null ? mp[f.vincLocal] : null; }); render(); }
     else if (a === "aClear") { A.res = null; render(); }
     else if (a === "aSave") guard(aSave, "Guardado");
   }
