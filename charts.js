@@ -84,15 +84,15 @@
     if (o.stack) { all = [0]; for (let i = 0; i < n; i++) { all.push(o.series.reduce((a, s) => a + Math.max(0, s.data[i] || 0), 0)); all.push(o.series.reduce((a, s) => a + Math.min(0, s.data[i] || 0), 0)); } }
     const ticks = niceTicks(Math.min(...all), Math.max(...all), 4), lo = ticks[0], hi = ticks[ticks.length - 1];
     const Y = (v) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo || 1)), cw = (W - padL - padR) / n;
-    const k = o.stack ? 1 : o.series.length, bw = Math.max(2, Math.min(26, (cw * 0.78) / k));
+    const k = o.stack || o.overlay ? 1 : o.series.length, bw = Math.max(2, Math.min(26, (cw * 0.78) / k));
     let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
     ticks.forEach((t) => { svg += `<line x1="${padL}" x2="${W - padR}" y1="${Y(t)}" y2="${Y(t)}" class="${t === 0 ? "zero" : "grid"}"/><text x="${padL - 6}" y="${Y(t) + 4}" text-anchor="end" class="ax">${short(t)}</text>`; });
     o.x.forEach((l, i) => {
       const cx = padL + cw * i + cw / 2; let pos = 0, neg = 0;
       o.series.forEach((s, j) => {
-        const v = s.data[i] || 0; let x = cx - (k * bw) / 2 + (o.stack ? 0 : j * bw), y0, y1;
+        const v = s.data[i] || 0, bw2 = o.overlay && j > 0 ? bw * 0.52 : bw; let x = o.overlay ? cx - bw2 / 2 : cx - (k * bw) / 2 + (o.stack ? 0 : j * bw), y0, y1;
         if (o.stack) { if (v >= 0) { y0 = Y(pos + v); y1 = Y(pos); pos += v; } else { y0 = Y(neg); y1 = Y(neg + v); neg += v; } } else { y0 = Y(Math.max(v, 0)); y1 = Y(Math.min(v, 0)); }
-        svg += `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="2" fill="${(s.colors && s.colors[i]) || s.color}"/>`;
+        svg += `<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${bw2.toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="2" fill="${(s.colors && s.colors[i]) || s.color}"/>`;
       });
       if (i % Math.ceil(n / Math.max(2, Math.floor((W - padL) / 40))) === 0) svg += `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="ax">${esc(l)}</text>`;
     });

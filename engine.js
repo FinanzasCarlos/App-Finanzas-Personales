@@ -358,20 +358,23 @@
       const m = S[n].meta, e = this.invEstado(n, ym), est = this.invClasifica(m, ym);
       if (e.ultimoValorMes && (!ultimoGlobal || e.ultimoValorMes > ultimoGlobal)) ultimoGlobal = e.ultimoValorMes;
       const ben = est === "cerrada" ? -e.neto + e.valor : e.valor - e.neto;
+      const imp = est === "activa" && e.valor > 0 ? this.impuestoAhorro(e.valor - e.neto) : 0; // solo tributan las plusvalías; con pérdidas, 0
       filas.push({ nombre: n, tipo: m.tipo, plataforma: m.plataforma, cuenta: m.cuenta, inicio: m.inicio, fin: m.fin, estado: est, ...e,
-        beneficio: r2(ben), rentab: e.bruto > 0 ? ben / e.bruto : null,
+        beneficio: r2(ben), rentab: e.bruto > 0 ? ben / e.bruto : null, impuesto: r2(imp), valorNeto: r2(e.valor - imp), beneficioNeto: r2(ben - imp), rentabNeta: e.bruto > 0 ? (ben - imp) / e.bruto : null,
         aviso: est === "activa" && (!e.ultimoValorMes || e.ultimoValorMes < ym) ? e.ultimoValorMes : null });
     }
     const act = filas.filter((f) => f.estado === "activa"), cer = filas.filter((f) => f.estado === "cerrada");
     const s = (a, k) => r2(a.reduce((t, x) => t + x[k], 0));
     return {
       ym, filas, activas: act, cerradas: cer, ultimoValorGlobal: ultimoGlobal,
-      kpi: { capital: s(act, "neto"), valor: s(act, "valor"), latente: r2(s(act, "valor") - s(act, "neto")), total: r2(s(act, "valor") - s(act, "neto") + s(cer, "beneficio")), pendiente: s(act, "pendiente") },
+      kpi: { capital: s(act, "neto"), valor: s(act, "valor"), latente: r2(s(act, "valor") - s(act, "neto")), total: r2(s(act, "valor") - s(act, "neto") + s(cer, "beneficio")), pendiente: s(act, "pendiente"),
+        impuesto: s(act, "impuesto"), valorNeto: s(act, "valorNeto"), latenteNeto: s(act, "beneficioNeto"), totalNeto: r2(s(act, "beneficioNeto") + s(cer, "beneficio")) },
     };
   };
-  P.reparto = function (ym, por) { // % por inversión o por tipo, sobre valor actual de activas
-    const inv = this.inversiones(ym).activas.filter((f) => f.valor > 0); const m = {};
-    for (const f of inv) { const k = por === "tipo" ? f.tipo : f.nombre; m[k] = (m[k] || 0) + f.valor; }
+  P.reparto = function (ym, por, base) { // % por inversión o por tipo; base: "aportado" | "mercado" (defecto) | "neto" (valor tras impuestos)
+    const campo = base === "aportado" ? "neto" : base === "neto" ? "valorNeto" : "valor";
+    const inv = this.inversiones(ym).activas.filter((f) => f[campo] > 0); const m = {};
+    for (const f of inv) { const k = por === "tipo" ? f.tipo : f.nombre; m[k] = (m[k] || 0) + f[campo]; }
     const tot = Object.values(m).reduce((a, b) => a + b, 0);
     return Object.entries(m).map(([k, v]) => ({ etiqueta: k, valor: r2(v), pct: tot ? v / tot : 0 })).sort((a, b) => b.valor - a.valor);
   };
@@ -384,10 +387,10 @@
         if (ini && f.estado === "cerrada") { // el último punto es el día de la venta: lo recibido, lo aportado y el beneficio total
           const fin = f.fin || ""; return fin.slice(0, 7) === ym ? { ym, fecha: fin, valor: r2(f.bruto + f.beneficio), aportado: r2(f.bruto), beneficio: f.beneficio } : { ym, valor: null, aportado: null, beneficio: null };
         }
-        return ini ? { ym, valor: f.valor, aportado: f.neto, beneficio: f.beneficio } : { ym, valor: null, aportado: null, beneficio: null };
+        return ini ? { ym, valor: f.valorNeto, aportado: f.neto, beneficio: f.beneficioNeto } : { ym, valor: null, aportado: null, beneficio: null };
       }
       const k = inv.kpi, ini = Math.abs(k.capital) > 0.004 || Math.abs(k.valor) > 0.004;
-      return ini ? { ym, valor: k.valor, aportado: k.capital, beneficio: k.latente } : { ym, valor: null, aportado: null, beneficio: null };
+      return ini ? { ym, valor: k.valorNeto, aportado: k.capital, beneficio: k.latenteNeto } : { ym, valor: null, aportado: null, beneficio: null };
     });
   };
 
